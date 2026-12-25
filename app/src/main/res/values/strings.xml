@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">SMART SOLAR</string>
+    <string name="app_tagline">الطاقة الشمسية الذكية</string>
+    <string name="cd_app_logo">شعار سمارت سولار</string>
+    <string name="cd_hero_banner">بانر الطاقة الشمسية</string>
+    <string name="cd_back">رجوع</string>
+    <string name="cd_notifications">الإشعارات</string>
+    <string name="cd_cart">سلة الشراء</string>
+    <string name="cd_search">بحث</string>
+    <string name="cd_settings">الإعدادات</string>
+    <string name="cd_add_image">إضافة صورة</string>
+    <string name="cd_remove_image">إزالة الصورة</string>
+    <string name="cd_location_pin">موقع الخريطة</string>
+    <string name="cd_empty_state">لا توجد بيانات</string>
+    <string name="cd_password_visibility">إظهار أو إخفاء كلمة المرور</string>
+    <string name="error_no_connection">لا يوجد اتصال بالخادم. تحقق من الشبكة أو عنوان الخادم.</string>
+    <string name="error_session_expired">انتهت جلسة الدخول، يرجى تسجيل الدخول مرة أخرى.</string>
+    <string name="error_forbidden">لا يمكن تنفيذ العملية بسبب صلاحيات الحساب.</string>
+    <string name="error_not_found">المسار أو العنصر المطلوب غير موجود على الخادم.</string>
+    <string name="error_server">حدث خطأ داخلي في الخادم. يرجى المحاولة لاحقاً.</string>
+    <string name="error_rate_limited">طلبات كثيرة جداً، يرجى الانتظار قليلاً ثم المحاولة.</string>
+    <string name="partner_pending_message">تم إرسال طلب الانضمام بنجاح، وسيتم مراجعة بياناتك من إدارة SMART SOLAR.</string>
+    <string name="deletion_request_sent">تم إرسال طلب الحذف إلى الإدارة، وسيتم إشعارك بالقرار.</string>
+    <string name="maps_key_missing_notice">مفتاح الخرائط غير مهيأ في هذا البناء. يمكنك تحديد موقعك الفعلي عبر GPS أو إدخال الإحداثيات أو فتح تطبيق الخرائط الخارجي.</string>
+</resources>

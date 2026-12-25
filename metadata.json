@@ -1,0 +1,6 @@
+{
+  "name": "SMART SOLAR",
+  "description": "تطبيق الطاقة الشمسية المتكامل للعملاء والبائعين والمهندسين، مرتبط بنظام SMART SOLAR PHP ADMIN لإدارة المنتجات والطلبات والتصميم الشمسي والخدمات الميدانية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
