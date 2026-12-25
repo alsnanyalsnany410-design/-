@@ -1,15 +1,21 @@
 package com.example
 
+import com.example.data.api.ConnectionErrorType
 import com.example.data.api.ProductItem
 import com.example.data.api.StoreSummary
+import com.example.data.api.classifyNetworkException
 import com.example.data.preferences.ServerConfig
 import com.example.ui.state.PasswordValidator
+import com.squareup.moshi.JsonDataException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 class SmartSolarUpgradeTest {
 
@@ -103,15 +109,48 @@ class SmartSolarUpgradeTest {
     }
 
     @Test
-    fun `server config builds normalized base url without duplicate v1`() {
+    fun `server config uses single base url with new default and preserves arbitrary paths`() {
         val defaultConfig = ServerConfig()
-        assertEquals("http://10.46.17.35/solar-admin/api/v1/", defaultConfig.baseUrl)
+        assertEquals("http://10.134.253.35/smart-solar234/api/", defaultConfig.baseUrl)
+        assertEquals("http://10.134.253.35/smart-solar234/", defaultConfig.assetBaseUrl)
+        assertEquals("http://10.134.253.35", defaultConfig.originUrl)
 
-        val customConfig = ServerConfig(
-            host = "http://192.168.1.50/",
-            projectPath = "solar-admin/",
-            apiPath = "api/v1",
-        )
-        assertEquals("http://192.168.1.50/solar-admin/api/v1/", customConfig.baseUrl)
+        val customNoSlash = ServerConfig("http://192.168.1.100/my-project/nested/api")
+        assertEquals("http://192.168.1.100/my-project/nested/api/", customNoSlash.baseUrl)
+        assertEquals("http://192.168.1.100/my-project/nested/", customNoSlash.assetBaseUrl)
+
+        val httpsDomain = ServerConfig("https://example.com/solar/api/v1/")
+        assertEquals("https://example.com/solar/api/v1/", httpsDomain.baseUrl)
+        assertEquals("https://example.com/solar/", httpsDomain.assetBaseUrl)
+    }
+
+    @Test
+    fun `server config validates base url accurately`() {
+        assertNull(ServerConfig.validateBaseUrl("http://10.134.253.35/smart-solar234/api/"))
+        assertNull(ServerConfig.validateBaseUrl("https://example.com/project/api/"))
+        assertNotNull(ServerConfig.validateBaseUrl(""))
+        assertNotNull(ServerConfig.validateBaseUrl("10.134.253.35/api/"))
+        assertNotNull(ServerConfig.validateBaseUrl("http://10.134.253.35/my project/api/"))
+        assertNotNull(ServerConfig.validateBaseUrl("ftp://example.com/api/"))
+    }
+
+    @Test
+    fun `classifyNetworkException separates dns, refused, timeout, and json parse errors`() {
+        val dns = classifyNetworkException(UnknownHostException("bad.local"), "http://bad.local/api/")
+        assertEquals(ConnectionErrorType.UNKNOWN_HOST, dns.errorType)
+        assertTrue(dns.isNetworkError)
+        assertTrue(dns.technicalDetails!!.contains("UnknownHostException"))
+
+        val refused = classifyNetworkException(ConnectException("refused"))
+        assertEquals(ConnectionErrorType.CONNECT_REFUSED, refused.errorType)
+        assertTrue(refused.isNetworkError)
+
+        val timeout = classifyNetworkException(SocketTimeoutException("timeout"))
+        assertEquals(ConnectionErrorType.TIMEOUT, timeout.errorType)
+        assertTrue(timeout.isNetworkError)
+
+        val jsonErr = classifyNetworkException(JsonDataException("Expected BEGIN_OBJECT but was STRING"))
+        assertEquals(ConnectionErrorType.JSON_PARSE_ERROR, jsonErr.errorType)
+        assertFalse(jsonErr.isNetworkError)
     }
 }

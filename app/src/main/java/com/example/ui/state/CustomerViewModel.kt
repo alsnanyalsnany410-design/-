@@ -99,20 +99,27 @@ class CustomerViewModel(private val repository: SmartSolarRepository) : ViewMode
      * Ensures the approved active stores list is populated from real unfiltered server products.
      */
     fun ensureStoresLoaded(forceRefresh: Boolean = false) {
-        if (!forceRefresh && _storesState.value is UiState.Success) return
+        if (!forceRefresh && _storesState.value is UiState.Success && !(_storesState.value as UiState.Success).isFromCache) return
         viewModelScope.launch {
             _storesState.value = UiState.Loading
             when (val res = repository.fetchProducts(categoryId = null, currency = null, query = null, forceRefresh = forceRefresh)) {
                 is ApiResult.Success -> {
                     val stores = StoreSummary.fromProducts(res.data)
-                    _storesState.value = UiState.Success(stores)
-                    // Also hydrate productsState if still idle so we don't fetch twice
-                    if (_productsState.value is UiState.Idle) {
-                        _productsState.value = UiState.Success(res.data)
+                    _storesState.value = UiState.Success(
+                        data = stores,
+                        isFromCache = res.isFromCache,
+                        cacheNotice = if (res.isFromCache) res.message else null,
+                    )
+                    if (_productsState.value is UiState.Idle || forceRefresh) {
+                        _productsState.value = UiState.Success(
+                            data = res.data,
+                            isFromCache = res.isFromCache,
+                            cacheNotice = if (res.isFromCache) res.message else null,
+                        )
                     }
                 }
                 is ApiResult.Error -> {
-                    _storesState.value = UiState.Error(res.message, res.isUnauthorized)
+                    _storesState.value = UiState.Error(res.message, res.isUnauthorized, res.technicalDetails)
                 }
             }
         }
@@ -125,12 +132,27 @@ class CustomerViewModel(private val repository: SmartSolarRepository) : ViewMode
         loadOrders()
     }
 
+    fun resetCatalogForServerChange() {
+        _categoriesState.value = UiState.Idle
+        _productsState.value = UiState.Idle
+        _storesState.value = UiState.Idle
+        _selectedCategoryId.value = null
+        _selectedCurrencyFilter.value = null
+        _searchQuery.value = ""
+    }
+
     fun loadCategories(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             _categoriesState.value = UiState.Loading
             when (val res = repository.fetchCategories(forceRefresh = forceRefresh)) {
-                is ApiResult.Success -> _categoriesState.value = UiState.Success(res.data)
-                is ApiResult.Error -> _categoriesState.value = UiState.Error(res.message, res.isUnauthorized)
+                is ApiResult.Success -> _categoriesState.value = UiState.Success(
+                    data = res.data,
+                    isFromCache = res.isFromCache,
+                    cacheNotice = if (res.isFromCache) res.message else null,
+                )
+                is ApiResult.Error -> _categoriesState.value = UiState.Error(
+                    res.message, res.isUnauthorized, res.technicalDetails
+                )
             }
         }
     }
@@ -148,13 +170,22 @@ class CustomerViewModel(private val repository: SmartSolarRepository) : ViewMode
             _productsState.value = UiState.Loading
             when (val res = repository.fetchProducts(categoryId, currency, query, forceRefresh)) {
                 is ApiResult.Success -> {
-                    _productsState.value = UiState.Success(res.data)
-                    // Keep stores directory fresh when we just fetched the full unfiltered catalog
+                    _productsState.value = UiState.Success(
+                        data = res.data,
+                        isFromCache = res.isFromCache,
+                        cacheNotice = if (res.isFromCache) res.message else null,
+                    )
                     if (categoryId == null && currency.isNullOrBlank() && query.isBlank()) {
-                        _storesState.value = UiState.Success(StoreSummary.fromProducts(res.data))
+                        _storesState.value = UiState.Success(
+                            data = StoreSummary.fromProducts(res.data),
+                            isFromCache = res.isFromCache,
+                            cacheNotice = if (res.isFromCache) res.message else null,
+                        )
                     }
                 }
-                is ApiResult.Error -> _productsState.value = UiState.Error(res.message, res.isUnauthorized)
+                is ApiResult.Error -> _productsState.value = UiState.Error(
+                    res.message, res.isUnauthorized, res.technicalDetails
+                )
             }
         }
     }

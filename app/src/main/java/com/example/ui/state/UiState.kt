@@ -9,8 +9,16 @@ import java.util.Locale
 sealed interface UiState<out T> {
     data object Idle : UiState<Nothing>
     data object Loading : UiState<Nothing>
-    data class Success<out T>(val data: T) : UiState<T>
-    data class Error(val message: String, val isUnauthorized: Boolean = false) : UiState<Nothing>
+    data class Success<out T>(
+        val data: T,
+        val isFromCache: Boolean = false,
+        val cacheNotice: String? = null,
+    ) : UiState<T>
+    data class Error(
+        val message: String,
+        val isUnauthorized: Boolean = false,
+        val technicalDetails: String? = null,
+    ) : UiState<Nothing>
 }
 
 data class CartItem(

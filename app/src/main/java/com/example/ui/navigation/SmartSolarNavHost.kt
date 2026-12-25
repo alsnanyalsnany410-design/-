@@ -168,6 +168,7 @@ fun SmartSolarRoot(
     val appSettings by mainVm.appSettings.collectAsStateWithLifecycle()
     val serverConfig by mainVm.serverConfig.collectAsStateWithLifecycle()
     val connectionStatus by mainVm.connectionStatus.collectAsStateWithLifecycle()
+    val serverSavedNotice by mainVm.serverSavedNotice.collectAsStateWithLifecycle()
     val currentUser by mainVm.currentUser.collectAsStateWithLifecycle()
     val authActionState by mainVm.authActionState.collectAsStateWithLifecycle()
     val authInitialTab by mainVm.authInitialTab.collectAsStateWithLifecycle()
@@ -262,8 +263,13 @@ fun SmartSolarRoot(
                     ServerSettingsScreen(
                         currentConfig = serverConfig,
                         connectionStatus = connectionStatus,
+                        savedNotice = serverSavedNotice,
                         onTestConnection = mainVm::testConnection,
-                        onSaveConfig = mainVm::saveServerConfig,
+                        onSaveConfig = { url ->
+                            val ok = mainVm.saveServerConfig(url)
+                            if (ok) customerVm.resetCatalogForServerChange()
+                            ok
+                        },
                         onReplayOnboarding = mainVm::replayOnboarding,
                         onBack = { nav.popBackStack() },
                     )
@@ -314,6 +320,9 @@ private fun GuestShell(
     val selectedCatId by customerVm.selectedCategoryId.collectAsStateWithLifecycle()
     val selectedCurr by customerVm.selectedCurrencyFilter.collectAsStateWithLifecycle()
     val searchQuery by customerVm.searchQuery.collectAsStateWithLifecycle()
+    val serverConfig by mainVm.serverConfig.collectAsStateWithLifecycle()
+    val connStatus by mainVm.connectionStatus.collectAsStateWithLifecycle()
+    val serverSavedNotice by mainVm.serverSavedNotice.collectAsStateWithLifecycle()
 
     var showLoginDialog by remember { mutableStateOf(false) }
 
@@ -412,6 +421,10 @@ private fun GuestShell(
                         },
                         onLoginClick = { mainVm.openAuth("login", Routes.CUST_HOME) },
                         onRegisterClick = { mainVm.openAuth("register", Routes.CUST_HOME) },
+                        onOpenServerSettings = {
+                            mainVm.clearConnectionStatus()
+                            nav.navigate(Routes.SERVER_SETTINGS)
+                        },
                         onRetry = {
                             customerVm.ensurePublicCatalogLoaded(forceRefresh = true)
                             customerVm.ensureStoresLoaded(forceRefresh = true)
@@ -423,7 +436,6 @@ private fun GuestShell(
                         categoriesState = categories,
                         productsState = products,
                         selectedCategoryId = selectedCatId,
-                        selectedCurrency = selectedCurr,
                         searchQuery = searchQuery,
                         currencies = currencies,
                         cartCount = 0,
@@ -442,6 +454,10 @@ private fun GuestShell(
                         },
                         onOpenCart = openLoginDialog,
                         onLoginClick = { mainVm.openAuth("login", Routes.CUST_PRODUCTS) },
+                        onOpenServerSettings = {
+                            mainVm.clearConnectionStatus()
+                            nav.navigate(Routes.SERVER_SETTINGS)
+                        },
                     )
                 }
                 composable(Routes.CUST_PRODUCT_DETAIL) {
@@ -473,6 +489,10 @@ private fun GuestShell(
                         },
                         onRetry = { customerVm.ensureStoresLoaded(forceRefresh = true) },
                         onLoginClick = { mainVm.openAuth("login", Routes.CUST_STORES) },
+                        onOpenServerSettings = {
+                            mainVm.clearConnectionStatus()
+                            nav.navigate(Routes.SERVER_SETTINGS)
+                        },
                     )
                 }
                 composable(Routes.CUST_STORE_DETAIL) {
@@ -491,6 +511,21 @@ private fun GuestShell(
                 }
                 composable(Routes.GUEST_SERVICES) {
                     ServicesOverviewScreen(onRequireLogin = openLoginDialog)
+                }
+                composable(Routes.SERVER_SETTINGS) {
+                    ServerSettingsScreen(
+                        currentConfig = serverConfig,
+                        connectionStatus = connStatus,
+                        savedNotice = serverSavedNotice,
+                        onTestConnection = mainVm::testConnection,
+                        onSaveConfig = { url ->
+                            val ok = mainVm.saveServerConfig(url)
+                            if (ok) customerVm.resetCatalogForServerChange()
+                            ok
+                        },
+                        onReplayOnboarding = mainVm::replayOnboarding,
+                        onBack = { nav.popBackStack() },
+                    )
                 }
             }
         }
@@ -515,6 +550,7 @@ private fun CustomerShell(
     val cities by mainVm.cities.collectAsStateWithLifecycle()
     val serverConfig by mainVm.serverConfig.collectAsStateWithLifecycle()
     val connStatus by mainVm.connectionStatus.collectAsStateWithLifecycle()
+    val serverSavedNotice by mainVm.serverSavedNotice.collectAsStateWithLifecycle()
     val notifications by mainVm.notificationsState.collectAsStateWithLifecycle()
     val support by mainVm.supportState.collectAsStateWithLifecycle()
 
@@ -623,6 +659,10 @@ private fun CustomerShell(
                         },
                         onLoginClick = {},
                         onRegisterClick = {},
+                        onOpenServerSettings = {
+                            mainVm.clearConnectionStatus()
+                            nav.navigate(Routes.SERVER_SETTINGS)
+                        },
                         onRetry = { customerVm.loadHomeData(forceRefresh = true) },
                     )
                 }
@@ -631,7 +671,6 @@ private fun CustomerShell(
                         categoriesState = categories,
                         productsState = products,
                         selectedCategoryId = selectedCatId,
-                        selectedCurrency = selectedCurr,
                         searchQuery = searchQuery,
                         currencies = currencies,
                         cartCount = cart.sumOf { it.quantity },
@@ -649,6 +688,10 @@ private fun CustomerShell(
                             }
                         },
                         onOpenCart = { nav.navigate(Routes.CUST_CART) },
+                        onOpenServerSettings = {
+                            mainVm.clearConnectionStatus()
+                            nav.navigate(Routes.SERVER_SETTINGS)
+                        },
                     )
                 }
                 composable(Routes.CUST_PRODUCT_DETAIL) {
@@ -682,6 +725,10 @@ private fun CustomerShell(
                             nav.navigate(Routes.CUST_STORE_DETAIL)
                         },
                         onRetry = { customerVm.ensureStoresLoaded(forceRefresh = true) },
+                        onOpenServerSettings = {
+                            mainVm.clearConnectionStatus()
+                            nav.navigate(Routes.SERVER_SETTINGS)
+                        },
                     )
                 }
                 composable(Routes.CUST_STORE_DETAIL) {
@@ -826,8 +873,13 @@ private fun CustomerShell(
                     ServerSettingsScreen(
                         currentConfig = serverConfig,
                         connectionStatus = connStatus,
+                        savedNotice = serverSavedNotice,
                         onTestConnection = mainVm::testConnection,
-                        onSaveConfig = mainVm::saveServerConfig,
+                        onSaveConfig = { url ->
+                            val ok = mainVm.saveServerConfig(url)
+                            if (ok) customerVm.resetCatalogForServerChange()
+                            ok
+                        },
                         onReplayOnboarding = mainVm::replayOnboarding,
                         onBack = { nav.popBackStack() },
                     )
@@ -851,6 +903,7 @@ private fun SellerShell(
     val user by mainVm.currentUser.collectAsStateWithLifecycle()
     val serverConfig by mainVm.serverConfig.collectAsStateWithLifecycle()
     val connStatus by mainVm.connectionStatus.collectAsStateWithLifecycle()
+    val serverSavedNotice by mainVm.serverSavedNotice.collectAsStateWithLifecycle()
     val notifications by mainVm.notificationsState.collectAsStateWithLifecycle()
     val support by mainVm.supportState.collectAsStateWithLifecycle()
 
@@ -972,8 +1025,13 @@ private fun SellerShell(
                     ServerSettingsScreen(
                         currentConfig = serverConfig,
                         connectionStatus = connStatus,
+                        savedNotice = serverSavedNotice,
                         onTestConnection = mainVm::testConnection,
-                        onSaveConfig = mainVm::saveServerConfig,
+                        onSaveConfig = { url ->
+                            val ok = mainVm.saveServerConfig(url)
+                            if (ok) customerVm.resetCatalogForServerChange()
+                            ok
+                        },
                         onReplayOnboarding = mainVm::replayOnboarding,
                         onBack = { nav.popBackStack() },
                     )
@@ -997,6 +1055,7 @@ private fun EngineerShell(
     val user by mainVm.currentUser.collectAsStateWithLifecycle()
     val serverConfig by mainVm.serverConfig.collectAsStateWithLifecycle()
     val connStatus by mainVm.connectionStatus.collectAsStateWithLifecycle()
+    val serverSavedNotice by mainVm.serverSavedNotice.collectAsStateWithLifecycle()
     val notifications by mainVm.notificationsState.collectAsStateWithLifecycle()
     val support by mainVm.supportState.collectAsStateWithLifecycle()
 
@@ -1095,8 +1154,13 @@ private fun EngineerShell(
                     ServerSettingsScreen(
                         currentConfig = serverConfig,
                         connectionStatus = connStatus,
+                        savedNotice = serverSavedNotice,
                         onTestConnection = mainVm::testConnection,
-                        onSaveConfig = mainVm::saveServerConfig,
+                        onSaveConfig = { url ->
+                            val ok = mainVm.saveServerConfig(url)
+                            if (ok) customerVm.resetCatalogForServerChange()
+                            ok
+                        },
                         onReplayOnboarding = mainVm::replayOnboarding,
                         onBack = { nav.popBackStack() },
                     )

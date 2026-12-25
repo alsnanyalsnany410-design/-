@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/img_smart_solar_logo_1798193169405"
+        android:width="72dp"
+        android:height="72dp"
+        android:drawable="@drawable/solar_emblem_yemeni_1798215028267"
         android:gravity="center" />
 </layer-list>

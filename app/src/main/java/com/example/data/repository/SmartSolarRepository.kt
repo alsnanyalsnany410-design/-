@@ -8,6 +8,7 @@ import com.example.data.api.ApiClient
 import com.example.data.api.ApiResult
 import com.example.data.api.AppSettingsData
 import com.example.data.api.AuthData
+import com.example.data.api.ConnectionDiagnosticReport
 import com.example.data.api.BalanceItem
 import com.example.data.api.CategoryItem
 import com.example.data.api.CityItem
@@ -81,19 +82,28 @@ class SmartSolarRepository(
     // ==========================
     // Config & App Settings
     // ==========================
+    private val productsListAdapter = smartSolarMoshi.adapter<List<ProductItem>>(
+        com.squareup.moshi.Types.newParameterizedType(List::class.java, ProductItem::class.java)
+    )
+    private val categoriesListAdapter = smartSolarMoshi.adapter<List<CategoryItem>>(
+        com.squareup.moshi.Types.newParameterizedType(List::class.java, CategoryItem::class.java)
+    )
+
     suspend fun initServerConfig(): ServerConfig {
         apiClient.refreshConfigFromStore()
         return apiClient.getCurrentConfig()
     }
 
     suspend fun saveServerConfig(config: ServerConfig) {
-        appPreferences.saveServerConfig(config)
-        apiClient.setConfig(config)
+        val normalized = ServerConfig(ServerConfig.normalizeBaseUrl(config.baseUrlInput))
+        appPreferences.saveServerConfig(normalized)
+        apiClient.setConfig(normalized)
         clearPublicCatalogCache()
+        appPreferences.clearCachedCatalog()
     }
 
-    suspend fun testConnection(config: ServerConfig): ApiResult<AppSettingsData> =
-        apiClient.testConnection(config)
+    suspend fun testConnection(rawUrl: String): ConnectionDiagnosticReport =
+        apiClient.diagnoseConnection(rawUrl)
 
     suspend fun getCachedAppSettings(): AppSettingsData? {
         val raw = appPreferences.getCachedSettingsJson() ?: return null
@@ -397,11 +407,29 @@ class SmartSolarRepository(
     // ==========================
     suspend fun fetchCategories(forceRefresh: Boolean = false): ApiResult<List<CategoryItem>> {
         if (!forceRefresh) {
-            cachedCategories?.let { return ApiResult.Success(it) }
+            cachedCategories?.let { return ApiResult.Success(it, isFromCache = false) }
         }
         val res = safeApiCall { api.getCategories() }
         if (res is ApiResult.Success) {
             cachedCategories = res.data
+            try {
+                appPreferences.saveCachedCategories(categoriesListAdapter.toJson(res.data))
+            } catch (_: Exception) {
+                // Ignore disk cache write errors
+            }
+            return res
+        }
+        // Only fall back to previously fetched REAL server categories when network fails
+        if (res is ApiResult.Error && res.isNetworkError) {
+            val saved = cachedCategories ?: loadPersistedCategories()
+            if (!saved.isNullOrEmpty()) {
+                cachedCategories = saved
+                return ApiResult.Success(
+                    data = saved,
+                    message = "بيانات تصنيفات محفوظة مسبقاً (غير محدثة): ${res.message}",
+                    isFromCache = true,
+                )
+            }
         }
         return res
     }
@@ -414,7 +442,7 @@ class SmartSolarRepository(
     ): ApiResult<List<ProductItem>> {
         val isUnfiltered = categoryId == null && currency.isNullOrBlank() && query.isNullOrBlank()
         if (isUnfiltered && !forceRefresh) {
-            cachedAllProducts?.let { return ApiResult.Success(it) }
+            cachedAllProducts?.let { return ApiResult.Success(it, isFromCache = false) }
         }
         val res = safeApiCall {
             api.getProducts(
@@ -427,10 +455,41 @@ class SmartSolarRepository(
             val publicOnly = res.data.filter { it.isPubliclyAvailable }
             if (isUnfiltered) {
                 cachedAllProducts = publicOnly
+                try {
+                    appPreferences.saveCachedProducts(productsListAdapter.toJson(publicOnly))
+                } catch (_: Exception) {
+                    // Ignore disk cache write errors
+                }
             }
-            return ApiResult.Success(publicOnly, res.message)
+            return ApiResult.Success(publicOnly, res.message, isFromCache = false)
+        }
+        // If live fetch fails due to network issue, show previously loaded REAL cached products labeled clearly as stale
+        if (isUnfiltered && res is ApiResult.Error && res.isNetworkError) {
+            val saved = cachedAllProducts ?: loadPersistedProducts()
+            if (!saved.isNullOrEmpty()) {
+                cachedAllProducts = saved
+                return ApiResult.Success(
+                    data = saved,
+                    message = "بيانات منتجات محفوظة مسبقاً (غير محدثة): ${res.message}",
+                    isFromCache = true,
+                )
+            }
         }
         return res
+    }
+
+    private suspend fun loadPersistedCategories(): List<CategoryItem>? = try {
+        val raw = appPreferences.getCachedCategoriesJson() ?: return null
+        categoriesListAdapter.fromJson(raw)
+    } catch (_: Exception) {
+        null
+    }
+
+    private suspend fun loadPersistedProducts(): List<ProductItem>? = try {
+        val raw = appPreferences.getCachedProductsJson() ?: return null
+        productsListAdapter.fromJson(raw)?.filter { it.isPubliclyAvailable }
+    } catch (_: Exception) {
+        null
     }
 
     // ==========================

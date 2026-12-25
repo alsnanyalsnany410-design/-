@@ -86,7 +86,7 @@ fun SolarDesignScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        SmartSolarTopBar(title = "SMART SOLAR DESIGN", subtitle = "حاسبة وتصميم المنظومة الشمسية")
+        SmartSolarTopBar(title = "تصميم وحساب المنظومة", subtitle = "احسب احتياجك من الطاقة والألواح والبطاريات")
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),

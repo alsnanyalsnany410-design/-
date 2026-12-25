@@ -1,12 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="solar_primary">#FF239B66</color>
-    <color name="solar_secondary">#FF56B887</color>
-    <color name="solar_light">#FFE8F5EC</color>
-    <color name="solar_background">#FFF7FBF7</color>
-    <color name="solar_gold">#FFE7B52C</color>
-    <color name="solar_text">#FF26352D</color>
-    <color name="solar_text_secondary">#FF718078</color>
-    <color name="white">#FFFFFFFF</color>
-    <color name="black">#FF26352D</color>
+    <color name="solar_bg_light">#F8F7F2</color>
+    <color name="solar_primary">#245C4A</color>
+    <color name="solar_sage">#DDE9DF</color>
+    <color name="solar_gold">#C5A15B</color>
+    <color name="solar_text">#34423B</color>
 </resources>

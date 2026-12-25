@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Engineering
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Notifications
@@ -62,10 +63,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -75,22 +78,23 @@ import com.example.data.api.CurrencyConfig
 import com.example.data.api.ProductItem
 import com.example.data.api.StoreSummary
 import com.example.data.api.UserProfile
-import com.example.ui.components.ActionTile
+import com.example.ui.components.CachedDataBanner
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ErrorStateView
 import com.example.ui.components.HeroSolarBanner
 import com.example.ui.components.LoadingView
 import com.example.ui.components.SmartSolarLogo
+import com.example.ui.components.YemeniGeomDivider
 import com.example.ui.state.SolarFormatters
 import com.example.ui.state.UiState
-import com.example.ui.theme.SolarEmerald
-import com.example.ui.theme.SolarEmeraldContainer
-import com.example.ui.theme.SolarEmeraldDark
-import com.example.ui.theme.SolarEmeraldSecondary
-import com.example.ui.theme.SolarGold
-import com.example.ui.theme.SolarGoldContainer
-import com.example.ui.theme.SolarGoldDark
-import com.example.ui.theme.SolarOutlineLight
+import com.example.ui.theme.SolarBorderSoft
+import com.example.ui.theme.SolarEarthyGold
+import com.example.ui.theme.SolarEarthyGoldDark
+import com.example.ui.theme.SolarEarthyGoldSoft
+import com.example.ui.theme.SolarForestGreen
+import com.example.ui.theme.SolarForestGreenDark
+import com.example.ui.theme.SolarSageGreen
+import com.example.ui.theme.SolarSageMuted
 
 @Composable
 fun CustomerHomeScreen(
@@ -117,6 +121,7 @@ fun CustomerHomeScreen(
     onSelectProduct: (ProductItem) -> Unit,
     onLoginClick: () -> Unit,
     onRegisterClick: () -> Unit,
+    onOpenServerSettings: () -> Unit,
     onRetry: () -> Unit,
 ) {
     var searchInput by remember { mutableStateOf("") }
@@ -128,7 +133,7 @@ fun CustomerHomeScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Header with Logo + Welcome + Actions
+        // Header: Logo, Greeting, Avatar/Guest Badge, Notifications & Cart
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -147,8 +152,8 @@ fun CustomerHomeScreen(
                             Surface(
                                 modifier = Modifier.size(48.dp),
                                 shape = CircleShape,
-                                color = SolarEmeraldContainer,
-                                border = BorderStroke(1.dp, SolarEmeraldSecondary.copy(alpha = 0.4f)),
+                                color = SolarSageGreen,
+                                border = BorderStroke(1.dp, SolarEarthyGold.copy(alpha = 0.55f)),
                             ) {
                                 if (!photoUrl.isNullOrBlank()) {
                                     AsyncImage(
@@ -162,7 +167,7 @@ fun CustomerHomeScreen(
                                         Icon(
                                             Icons.Filled.WbSunny,
                                             contentDescription = null,
-                                            tint = SolarGoldDark,
+                                            tint = SolarEarthyGoldDark,
                                             modifier = Modifier.size(24.dp),
                                         )
                                     }
@@ -173,7 +178,7 @@ fun CustomerHomeScreen(
                         Column {
                             Text(
                                 text = if (isGuest) {
-                                    "أهلاً بك في SMART SOLAR"
+                                    "SMART SOLAR"
                                 } else {
                                     "مرحباً، ${user?.displayName?.ifBlank { "عميلنا العزيز" } ?: "عميلنا العزيز"}"
                                 },
@@ -185,9 +190,9 @@ fun CustomerHomeScreen(
                             )
                             Text(
                                 text = if (isGuest) {
-                                    "وضع الزائر — تصفح المنتجات والمتاجر الحقيقية"
+                                    "وضع الزائر — تصفح المنتجات والمتاجر المعتمدة"
                                 } else {
-                                    "استثمر في طاقة شمسية ذكية ومستدامة"
+                                    "منصة الطاقة الشمسية الذكية"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -204,7 +209,10 @@ fun CustomerHomeScreen(
                             BadgedBox(
                                 badge = {
                                     if (!isGuest && cartCount > 0) {
-                                        Badge(containerColor = SolarGold, contentColor = MaterialTheme.colorScheme.onSurface) {
+                                        Badge(
+                                            containerColor = SolarEarthyGold,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                        ) {
                                             Text(cartCount.toString(), fontWeight = FontWeight.Bold)
                                         }
                                     }
@@ -213,7 +221,7 @@ fun CustomerHomeScreen(
                                 Icon(
                                     Icons.Filled.ShoppingCart,
                                     contentDescription = stringResource(R.string.cd_cart),
-                                    tint = SolarEmerald,
+                                    tint = SolarForestGreen,
                                 )
                             }
                         }
@@ -224,18 +232,18 @@ fun CustomerHomeScreen(
                             Icon(
                                 Icons.Filled.Notifications,
                                 contentDescription = stringResource(R.string.cd_notifications),
-                                tint = SolarEmerald,
+                                tint = SolarForestGreen,
                             )
                         }
                     }
                 }
 
-                // Clear Guest Auth Prompt Bar (Login + Register)
+                // Clear Guest Login / Register strip
                 if (isGuest) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, SolarOutlineLight),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, SolarBorderSoft),
                         shadowElevation = 1.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -250,7 +258,7 @@ fun CustomerHomeScreen(
                                 onClick = onLoginClick,
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = SolarEmerald,
+                                    containerColor = SolarForestGreen,
                                     contentColor = Color.White,
                                 ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -266,7 +274,7 @@ fun CustomerHomeScreen(
                             OutlinedButton(
                                 onClick = onRegisterClick,
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.2.dp, SolarEmerald),
+                                border = BorderStroke(1.2.dp, SolarForestGreen),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .weight(1f)
@@ -276,11 +284,11 @@ fun CustomerHomeScreen(
                                 Icon(
                                     Icons.Filled.PersonAdd,
                                     contentDescription = null,
-                                    tint = SolarEmerald,
+                                    tint = SolarForestGreen,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("إنشاء حساب", color = SolarEmerald, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text("إنشاء حساب", color = SolarForestGreen, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
                     }
@@ -288,33 +296,39 @@ fun CustomerHomeScreen(
             }
         }
 
-        // Search Bar
+        // Prominent Search Bar
         item {
             OutlinedTextField(
                 value = searchInput,
                 onValueChange = { searchInput = it },
-                placeholder = { Text("ابحث عن ألواح، عاكسات، بطاريات...") },
+                placeholder = {
+                    Text(
+                        "ابحث عن ألواح، بطاريات، عواكس، أو منتجات أخرى...",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         Icons.Filled.Search,
                         contentDescription = stringResource(R.string.cd_search),
-                        tint = SolarEmerald,
+                        tint = SolarForestGreen,
                     )
                 },
                 trailingIcon = {
                     if (searchInput.isNotBlank()) {
                         TextButton(onClick = { onSearch(searchInput) }) {
-                            Text("بحث", color = SolarEmerald, fontWeight = FontWeight.Bold)
+                            Text("بحث", color = SolarForestGreen, fontWeight = FontWeight.Bold)
                         }
                     }
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedBorderColor = SolarEmerald,
-                    unfocusedBorderColor = SolarOutlineLight,
+                    focusedContainerColor = Color.White,
+                    unfocusedContainerColor = Color.White,
+                    focusedBorderColor = SolarForestGreen,
+                    unfocusedBorderColor = SolarBorderSoft,
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -322,74 +336,116 @@ fun CustomerHomeScreen(
             )
         }
 
-        // Hero Banner
+        // Stale cache banner when offline showing previously fetched real data
+        if (productsState is UiState.Success && productsState.isFromCache) {
+            item {
+                CachedDataBanner(
+                    message = productsState.cacheNotice
+                        ?: "تعذر الاتصال بالخادم حالياً — تُعرض آخر بيانات حقيقية محفوظة محلياً.",
+                    onRetry = onRetry,
+                )
+            }
+        }
+
+        // Large Hero Banner
         item {
             HeroSolarBanner(
-                title = "صمّم منظومتك الشمسية بذكاء",
-                subtitle = "تصفح المنتجات والمتاجر المعتمدة أو سجّل الدخول لحساب احتياجك الشمسي وطلب التركيب والصيانة.",
+                title = "صمّم منظومتك الشمسية بنفسك",
+                subtitle = "احسب احتياجك من الطاقة واكتشف المنظومة المناسبة لمنزلك",
+                ctaLabel = "ابدأ تصميم منظومتك",
                 onClick = onOpenSolarDesign,
             )
         }
 
-        // Quick Actions Grid (2 rows x 3 cols)
+        // 4 Main Services Cards (2 x 2 commercial grid)
         item {
-            Text(
-                text = "الخدمات السريعة",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionTile(
-                    icon = Icons.Filled.SolarPower,
-                    label = "التصميم الشمسي",
-                    accent = SolarGoldDark,
-                    onClick = onOpenSolarDesign,
-                    modifier = Modifier.weight(1f),
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "الخدمات الرئيسية",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
-                ActionTile(
-                    icon = Icons.Filled.Storefront,
-                    label = "المتاجر والبائعون",
-                    accent = SolarEmerald,
-                    onClick = onOpenStores,
-                    modifier = Modifier.weight(1f),
-                )
-                ActionTile(
-                    icon = Icons.Filled.Engineering,
-                    label = "طلب تركيب",
-                    accent = SolarEmeraldSecondary,
-                    onClick = onOpenInstallation,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionTile(
-                    icon = Icons.Filled.Build,
-                    label = "طلب صيانة",
-                    accent = SolarGoldDark,
-                    onClick = onOpenMaintenance,
-                    modifier = Modifier.weight(1f),
-                )
-                ActionTile(
-                    icon = Icons.Filled.ReceiptLong,
-                    label = "طلباتي",
-                    accent = SolarEmerald,
-                    onClick = onOpenOrders,
-                    modifier = Modifier.weight(1f),
-                )
-                ActionTile(
-                    icon = Icons.Filled.LocationOn,
-                    label = "عناويني",
-                    accent = SolarEmeraldSecondary,
-                    onClick = onOpenAddresses,
-                    modifier = Modifier.weight(1f),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    MainServiceCard(
+                        icon = Icons.Filled.Inventory2,
+                        title = "المنتجات",
+                        subtitle = "ألواح وبطاريات وعواكس",
+                        accent = SolarForestGreen,
+                        container = SolarSageGreen,
+                        testTag = "home_service_products",
+                        onClick = { onOpenProducts(null) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    MainServiceCard(
+                        icon = Icons.Filled.SolarPower,
+                        title = "تصميم وحساب المنظومة",
+                        subtitle = "احسب استهلاكك وأجهزتك",
+                        accent = SolarEarthyGoldDark,
+                        container = SolarEarthyGoldSoft,
+                        testTag = "home_service_design",
+                        onClick = onOpenSolarDesign,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    MainServiceCard(
+                        icon = Icons.Filled.Engineering,
+                        title = "طلب التركيب",
+                        subtitle = "مهندس معتمد في موقعك",
+                        accent = SolarForestGreenDark,
+                        container = SolarSageGreen,
+                        testTag = "home_service_install",
+                        onClick = onOpenInstallation,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MainServiceCard(
+                        icon = Icons.Filled.Build,
+                        title = "طلب الصيانة",
+                        subtitle = "فحص وإصلاح الأعطال",
+                        accent = SolarEarthyGoldDark,
+                        container = SolarEarthyGoldSoft,
+                        testTag = "home_service_maintenance",
+                        onClick = onOpenMaintenance,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                // Secondary quick links row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    QuickPillLink(
+                        icon = Icons.Filled.Storefront,
+                        label = "المتاجر",
+                        onClick = onOpenStores,
+                        modifier = Modifier.weight(1f),
+                    )
+                    QuickPillLink(
+                        icon = Icons.Filled.ReceiptLong,
+                        label = "طلباتي",
+                        onClick = onOpenOrders,
+                        modifier = Modifier.weight(1f),
+                    )
+                    QuickPillLink(
+                        icon = Icons.Filled.LocationOn,
+                        label = "عناويني",
+                        onClick = onOpenAddresses,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
 
-        // Categories
+        item { YemeniGeomDivider() }
+
+        // Categories (real DB categories only)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -403,16 +459,16 @@ fun CustomerHomeScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 TextButton(onClick = { onOpenProducts(null) }) {
-                    Text("عرض الكل", color = SolarEmerald, fontWeight = FontWeight.SemiBold)
+                    Text("عرض الكل", color = SolarForestGreen, fontWeight = FontWeight.Bold)
                 }
             }
             when (categoriesState) {
                 is UiState.Loading -> LoadingView("جاري تحميل التصنيفات...")
                 is UiState.Error -> {
                     Surface(
-                        color = MaterialTheme.colorScheme.surface,
+                        color = Color.White,
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, SolarOutlineLight),
+                        border = BorderStroke(1.dp, SolarBorderSoft),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -427,7 +483,7 @@ fun CustomerHomeScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             IconButton(onClick = onRetry) {
-                                Icon(Icons.Filled.Refresh, contentDescription = "إعادة المحاولة", tint = SolarEmerald)
+                                Icon(Icons.Filled.Refresh, contentDescription = "إعادة المحاولة", tint = SolarForestGreen)
                             }
                         }
                     }
@@ -445,15 +501,15 @@ fun CustomerHomeScreen(
                                 FilterChip(
                                     selected = false,
                                     onClick = { onOpenProducts(category.id) },
-                                    label = { Text(category.displayName) },
+                                    label = { Text(category.displayName, fontWeight = FontWeight.Medium) },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        containerColor = Color.White,
                                         labelColor = MaterialTheme.colorScheme.onSurface,
                                     ),
                                     border = FilterChipDefaults.filterChipBorder(
                                         enabled = true,
                                         selected = false,
-                                        borderColor = SolarOutlineLight,
+                                        borderColor = SolarBorderSoft,
                                     ),
                                 )
                             }
@@ -464,7 +520,52 @@ fun CustomerHomeScreen(
             }
         }
 
-        // Real Stores & Sellers Preview Section
+        // Featured Products (derived strictly from loaded real products)
+        if (productsState is UiState.Success && productsState.data.isNotEmpty()) {
+            val featured = productsState.data
+                .sortedByDescending { it.displayRating ?: 0.0 }
+                .take(6)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.Star,
+                            contentDescription = null,
+                            tint = SolarEarthyGoldDark,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            "منتجات مميزة",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    TextButton(onClick = { onOpenProducts(null) }) {
+                        Text("عرض الكل", color = SolarForestGreen, fontWeight = FontWeight.Bold)
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(featured, key = { "feat_${it.id}" }) { product ->
+                        ProductGridCard(
+                            product = product,
+                            currencies = currencies,
+                            resolveAssetUrl = resolveAssetUrl,
+                            onClick = { onSelectProduct(product) },
+                            onStoreClick = { onOpenStoreForProduct(product) },
+                            modifier = Modifier.width(196.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Featured Stores (real seller stores from API)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -475,19 +576,19 @@ fun CustomerHomeScreen(
                     Icon(
                         Icons.Filled.Storefront,
                         contentDescription = null,
-                        tint = SolarGoldDark,
+                        tint = SolarEarthyGoldDark,
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        "المتاجر والبائعون",
+                        "المتاجر المميزة",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 TextButton(onClick = onOpenStores) {
-                    Text("عرض الكل", color = SolarEmerald, fontWeight = FontWeight.SemiBold)
+                    Text("عرض الكل", color = SolarForestGreen, fontWeight = FontWeight.Bold)
                 }
             }
             when (storesState) {
@@ -495,9 +596,9 @@ fun CustomerHomeScreen(
                 is UiState.Success -> {
                     if (storesState.data.isEmpty()) {
                         Surface(
-                            color = MaterialTheme.colorScheme.surface,
+                            color = Color.White,
                             shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, SolarOutlineLight),
+                            border = BorderStroke(1.dp, SolarBorderSoft),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
@@ -530,7 +631,7 @@ fun CustomerHomeScreen(
             }
         }
 
-        // Latest Real Products
+        // Latest Products (2-column grid cards)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -544,7 +645,7 @@ fun CustomerHomeScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 TextButton(onClick = { onOpenProducts(null) }) {
-                    Text("تصفح المنتجات", color = SolarEmerald, fontWeight = FontWeight.SemiBold)
+                    Text("تصفح المنتجات", color = SolarForestGreen, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -552,16 +653,18 @@ fun CustomerHomeScreen(
         when (productsState) {
             is UiState.Loading, UiState.Idle -> item { LoadingView("جاري تحميل المنتجات من الخادم...") }
             is UiState.Error -> item {
-                ErrorStateView(
-                    message = if (productsState.isUnauthorized && isGuest) {
-                        "يتطلب الخادم حالياً تسجيل الدخول لعرض المنتجات (401). سجّل الدخول أو أتح مسار GET /products للزوار في خادم PHP."
-                    } else {
-                        productsState.message
-                    },
-                    onRetry = onRetry,
-                    secondaryActionLabel = if (productsState.isUnauthorized && isGuest) "تسجيل الدخول" else null,
-                    onSecondaryAction = if (productsState.isUnauthorized && isGuest) onLoginClick else null,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ErrorStateView(
+                        message = if (productsState.isUnauthorized && isGuest) {
+                            "يتطلب الخادم حالياً تسجيل الدخول لعرض المنتجات (HTTP 401). سجّل الدخول أو أتح مسار GET /products للزوار في خادم PHP."
+                        } else {
+                            productsState.message
+                        },
+                        onRetry = onRetry,
+                        secondaryActionLabel = if (productsState.isUnauthorized && isGuest) "تسجيل الدخول" else "إعداد الخادم",
+                        onSecondaryAction = if (productsState.isUnauthorized && isGuest) onLoginClick else onOpenServerSettings,
+                    )
+                }
             }
             is UiState.Success -> {
                 if (productsState.data.isEmpty()) {
@@ -574,53 +677,45 @@ fun CustomerHomeScreen(
                         )
                     }
                 } else {
-                    val latest = productsState.data.take(6)
-                    items(latest, key = { it.id }) { product ->
-                        ProductRowCard(
-                            product = product,
-                            currencies = currencies,
-                            resolveAssetUrl = resolveAssetUrl,
-                            onClick = { onSelectProduct(product) },
-                            onStoreClick = { onOpenStoreForProduct(product) },
-                        )
-                    }
-
-                    // Show Top Rated ONLY if the server actually returns rating data
-                    val topRated = productsState.data
-                        .filter { (it.displayRating ?: 0.0) > 0.0 }
-                        .sortedByDescending { it.displayRating ?: 0.0 }
-                        .take(4)
-                    if (topRated.isNotEmpty()) {
-                        item {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                "الأعلى تقييماً",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        items(topRated, key = { "top_${it.id}" }) { product ->
-                            ProductRowCard(
-                                product = product,
+                    val latestRows = productsState.data.take(8).chunked(2)
+                    items(latestRows) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ProductGridCard(
+                                product = pair[0],
                                 currencies = currencies,
                                 resolveAssetUrl = resolveAssetUrl,
-                                onClick = { onSelectProduct(product) },
-                                onStoreClick = { onOpenStoreForProduct(product) },
+                                onClick = { onSelectProduct(pair[0]) },
+                                onStoreClick = { onOpenStoreForProduct(pair[0]) },
+                                modifier = Modifier.weight(1f),
                             )
+                            if (pair.size > 1) {
+                                ProductGridCard(
+                                    product = pair[1],
+                                    currencies = currencies,
+                                    resolveAssetUrl = resolveAssetUrl,
+                                    onClick = { onSelectProduct(pair[1]) },
+                                    onStoreClick = { onOpenStoreForProduct(pair[1]) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Brief SMART SOLAR Intro Card
+        // Brief SMART SOLAR Brand Promise Card
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = SolarEmeraldContainer),
-                border = BorderStroke(1.dp, SolarEmeraldSecondary.copy(alpha = 0.35f)),
+                colors = CardDefaults.cardColors(containerColor = SolarSageGreen),
+                border = BorderStroke(1.dp, SolarForestGreen.copy(alpha = 0.2f)),
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),
@@ -635,7 +730,7 @@ fun CustomerHomeScreen(
                             Icon(
                                 Icons.Filled.Verified,
                                 contentDescription = null,
-                                tint = SolarEmerald,
+                                tint = SolarForestGreen,
                                 modifier = Modifier.size(24.dp),
                             )
                         }
@@ -646,18 +741,116 @@ fun CustomerHomeScreen(
                             text = "عن SMART SOLAR",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = SolarEmeraldDark,
+                            color = SolarForestGreenDark,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "منصة متكاملة تجمع المتاجر المعتمدة والمهندسين المؤهلين لتوفير منظومات طاقة شمسية موثوقة وخدمات التركيب والصيانة.",
+                            text = "متجر ومنصة خدمات طاقة شمسية تجمع المتاجر المعتمدة والمهندسين المؤهلين لتصميم وتركيب وصيانة منظومتك بكل موثوقية.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                         )
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun MainServiceCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    container: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, SolarBorderSoft),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = container,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = accent,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickPillLink(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .height(48.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, SolarBorderSoft),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = SolarForestGreen,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -671,19 +864,19 @@ private fun StorePreviewCard(
     val logoUrl = resolveAssetUrl(store.logoUrl ?: store.coverPhotoUrl)
     Card(
         modifier = Modifier
-            .width(190.dp)
+            .width(196.dp)
             .clickable(onClick = onClick)
             .testTag("home_store_card_${store.storeKey}"),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, SolarOutlineLight),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, SolarBorderSoft),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = SolarEmeraldContainer,
+                    color = SolarSageGreen,
                     modifier = Modifier.size(44.dp),
                 ) {
                     if (!logoUrl.isNullOrBlank()) {
@@ -698,7 +891,7 @@ private fun StorePreviewCard(
                             Icon(
                                 Icons.Filled.Storefront,
                                 contentDescription = store.shopName,
-                                tint = SolarEmerald,
+                                tint = SolarForestGreen,
                                 modifier = Modifier.size(22.dp),
                             )
                         }
@@ -727,7 +920,7 @@ private fun StorePreviewCard(
                     Icon(
                         Icons.Filled.LocationOn,
                         contentDescription = null,
-                        tint = SolarGoldDark,
+                        tint = SolarEarthyGoldDark,
                         modifier = Modifier.size(14.dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -742,18 +935,178 @@ private fun StorePreviewCard(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
-                color = SolarEmeraldContainer,
+                color = SolarSageGreen,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
                     text = "زيارة المتجر",
                     style = MaterialTheme.typography.labelMedium,
-                    color = SolarEmeraldDark,
+                    color = SolarForestGreenDark,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(vertical = 6.dp, horizontal = 10.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    textAlign = TextAlign.Center,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Commercial 2-column e-commerce product card used in Home and Products screens.
+ */
+@Composable
+fun ProductGridCard(
+    product: ProductItem,
+    currencies: List<CurrencyConfig>,
+    resolveAssetUrl: (String?) -> String?,
+    onClick: () -> Unit,
+    onStoreClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val imgUrl = resolveAssetUrl(product.primaryImage)
+    Card(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .testTag("product_card_${product.id}"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, SolarBorderSoft),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
+    ) {
+        Column {
+            // Product Image (4:3) + Stock Badge overlay
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(4f / 3f)
+                    .background(SolarSageGreen),
+            ) {
+                if (!imgUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = imgUrl,
+                        contentDescription = product.displayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.SolarPower,
+                            contentDescription = product.displayName,
+                            tint = SolarForestGreen.copy(alpha = 0.65f),
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                }
+                Surface(
+                    color = if (product.stockQty > 0) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp),
+                ) {
+                    Text(
+                        text = if (product.stockQty > 0) "متوفر" else "نفد",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (product.stockQty > 0) SolarForestGreenDark else MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+                if (product.displayRating != null && product.displayRating!! > 0.0) {
+                    Surface(
+                        color = SolarEarthyGoldSoft.copy(alpha = 0.96f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Icon(Icons.Filled.Star, null, tint = SolarEarthyGoldDark, modifier = Modifier.size(12.dp))
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(
+                                text = String.format("%.1f", product.displayRating),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SolarEarthyGoldDark,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = product.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!product.description.isNullOrBlank()) {
+                    Text(
+                        text = product.description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = if (onStoreClick != null) Modifier.clickable(onClick = onStoreClick) else Modifier,
+                ) {
+                    Icon(
+                        Icons.Filled.Storefront,
+                        contentDescription = null,
+                        tint = SolarEarthyGoldDark,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = product.displayStore,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SolarSageMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = SolarFormatters.formatAmount(product.price, product.currencyCode, currencies),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = SolarForestGreen,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Surface(
+                    color = SolarSageGreen,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                ) {
+                    Text(
+                        text = "عرض التفاصيل",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SolarForestGreenDark,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 7.dp),
+                    )
+                }
             }
         }
     }
@@ -773,8 +1126,8 @@ fun ProductRowCard(
             .fillMaxWidth()
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, SolarOutlineLight),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, SolarBorderSoft),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Row(
@@ -786,7 +1139,7 @@ fun ProductRowCard(
                     .size(84.dp)
                     .aspectRatio(1f),
                 shape = RoundedCornerShape(14.dp),
-                color = SolarEmeraldContainer,
+                color = SolarSageGreen,
             ) {
                 if (!imgUrl.isNullOrBlank()) {
                     AsyncImage(
@@ -800,7 +1153,7 @@ fun ProductRowCard(
                         Icon(
                             Icons.Filled.SolarPower,
                             contentDescription = product.displayName,
-                            tint = SolarEmerald.copy(alpha = 0.7f),
+                            tint = SolarForestGreen.copy(alpha = 0.7f),
                             modifier = Modifier.size(34.dp),
                         )
                     }
@@ -819,23 +1172,19 @@ fun ProductRowCard(
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = if (onStoreClick != null) {
-                        Modifier.clickable(onClick = onStoreClick)
-                    } else {
-                        Modifier
-                    },
+                    modifier = if (onStoreClick != null) Modifier.clickable(onClick = onStoreClick) else Modifier,
                 ) {
                     Icon(
                         Icons.Filled.Storefront,
                         contentDescription = null,
-                        tint = SolarGoldDark,
+                        tint = SolarEarthyGoldDark,
                         modifier = Modifier.size(14.dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = product.displayStore,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (onStoreClick != null) SolarEmeraldDark else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (onStoreClick != null) SolarForestGreenDark else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (onStoreClick != null) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -850,41 +1199,20 @@ fun ProductRowCard(
                     Text(
                         text = SolarFormatters.formatAmount(product.price, product.currencyCode, currencies),
                         style = MaterialTheme.typography.titleMedium,
-                        color = SolarEmerald,
+                        color = SolarForestGreen,
                         fontWeight = FontWeight.Bold,
                     )
-                    if (product.displayRating != null && product.displayRating!! > 0.0) {
-                        Surface(
-                            color = SolarGoldContainer,
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            ) {
-                                Icon(Icons.Filled.Star, null, tint = SolarGoldDark, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Text(
-                                    text = String.format("%.1f", product.displayRating),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = SolarGoldDark,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                    } else {
-                        Surface(
-                            color = if (product.stockQty > 0) SolarEmeraldContainer else MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(8.dp),
-                        ) {
-                            Text(
-                                text = if (product.stockQty > 0) "متاح (${product.stockQty})" else "نفد المخزون",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (product.stockQty > 0) SolarEmeraldDark else MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
+                    Surface(
+                        color = if (product.stockQty > 0) SolarSageGreen else MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Text(
+                            text = if (product.stockQty > 0) "متاح (${product.stockQty})" else "نفد المخزون",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (product.stockQty > 0) SolarForestGreenDark else MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
                     }
                 }
             }

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.api.ApiResult
 import com.example.data.api.AppSettingsData
 import com.example.data.api.CityItem
+import com.example.data.api.ConnectionDiagnosticReport
 import com.example.data.api.CurrencyConfig
 import com.example.data.api.NotificationItem
 import com.example.data.api.SupportTicketResult
@@ -48,8 +49,11 @@ class MainViewModel(
     private val _serverConfig = MutableStateFlow(ServerConfig())
     val serverConfig: StateFlow<ServerConfig> = _serverConfig.asStateFlow()
 
-    private val _connectionStatus = MutableStateFlow<UiState<String>>(UiState.Idle)
-    val connectionStatus: StateFlow<UiState<String>> = _connectionStatus.asStateFlow()
+    private val _connectionStatus = MutableStateFlow<UiState<ConnectionDiagnosticReport>>(UiState.Idle)
+    val connectionStatus: StateFlow<UiState<ConnectionDiagnosticReport>> = _connectionStatus.asStateFlow()
+
+    private val _serverSavedNotice = MutableStateFlow<String?>(null)
+    val serverSavedNotice: StateFlow<String?> = _serverSavedNotice.asStateFlow()
 
     private val _currentUser = MutableStateFlow<UserProfile?>(null)
     val currentUser: StateFlow<UserProfile?> = _currentUser.asStateFlow()
@@ -196,44 +200,49 @@ class MainViewModel(
 
     fun clearConnectionStatus() {
         _connectionStatus.value = UiState.Idle
+        _serverSavedNotice.value = null
     }
 
     fun clearSupportState() {
         _supportState.value = UiState.Idle
     }
 
-    fun testConnection(config: ServerConfig) {
+    fun testConnection(rawUrl: String) {
         viewModelScope.launch {
+            _serverSavedNotice.value = null
             _connectionStatus.value = UiState.Loading
-            when (val res = repository.testConnection(config)) {
-                is ApiResult.Success -> {
-                    val name = res.data.platform?.nameAr ?: res.data.platform?.nameEn ?: "SMART SOLAR"
-                    _connectionStatus.value = UiState.Success("تم الاتصال بنجاح بالمنصة: $name")
-                }
-                is ApiResult.Error -> {
-                    _connectionStatus.value = UiState.Error(res.message)
-                }
+            val report = repository.testConnection(rawUrl)
+            if (report.isApiValid) {
+                _connectionStatus.value = UiState.Success(report)
+            } else {
+                _connectionStatus.value = UiState.Error(
+                    message = report.summaryMessage,
+                    technicalDetails = report.technicalDetails,
+                )
             }
         }
     }
 
-    fun saveServerConfig(config: ServerConfig) {
-        viewModelScope.launch {
-            repository.saveServerConfig(config)
-            _serverConfig.value = config
-            citiesFetched = false
-            _connectionStatus.value = UiState.Loading
-            when (val res = repository.fetchAppSettings()) {
-                is ApiResult.Success -> {
-                    _appSettings.value = res.data
-                    _connectionStatus.value = UiState.Success("تم حفظ الإعدادات وتحديث هوية التطبيق من الخادم.")
-                    loadCities(force = true)
-                }
-                is ApiResult.Error -> {
-                    _connectionStatus.value = UiState.Error("تم حفظ العنوان، لكن تعذر الاتصال حالياً: ${res.message}")
-                }
-            }
+    fun saveServerConfig(rawUrl: String): Boolean {
+        val validationError = ServerConfig.validateBaseUrl(rawUrl)
+        if (validationError != null) {
+            _serverSavedNotice.value = null
+            _connectionStatus.value = UiState.Error(
+                message = validationError,
+                technicalDetails = "القيمة المدخلة: \"$rawUrl\"",
+            )
+            return false
         }
+        val normalized = ServerConfig(ServerConfig.normalizeBaseUrl(rawUrl))
+        viewModelScope.launch {
+            repository.saveServerConfig(normalized)
+            _serverConfig.value = normalized
+            citiesFetched = false
+            // Never claim saving equals a successful connection — inform the user honestly.
+            _connectionStatus.value = UiState.Idle
+            _serverSavedNotice.value = "تم حفظ الرابط وتحديث جميع خدمات الاتصال إلى:\n${normalized.baseUrl}\nاضغط «اختبار الاتصال» للتحقق من استجابة الخادم."
+        }
+        return true
     }
 
     fun loadCities(force: Boolean = false) {

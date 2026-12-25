@@ -146,47 +146,117 @@ fun SmartSolarTopBar(
 @Composable
 fun SmartSolarLogo(
     serverLogoUrl: String? = null,
-    sizeDp: Int = 56,
+    sizeDp: Int = 52,
     showText: Boolean = true,
+    onDarkBackground: Boolean = false,
 ) {
     val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_smart_solar_logo_1798193169405)
+        painterResource(R.drawable.solar_emblem_yemeni_1798215028267)
     } else null
+    val titleColor = if (onDarkBackground) Color.White else MaterialTheme.colorScheme.onSurface
+    val subColor = if (onDarkBackground) Color(0xFFE7D8B6) else SolarEmeraldDark
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(
             modifier = Modifier.size(sizeDp.dp),
-            shape = RoundedCornerShape((sizeDp * 0.28f).dp),
+            shape = RoundedCornerShape((sizeDp * 0.26f).dp),
             color = SolarLogoSurface,
-            shadowElevation = 3.dp,
-            border = BorderStroke(1.dp, SolarEmeraldSecondary.copy(alpha = 0.28f)),
+            shadowElevation = if (onDarkBackground) 0.dp else 2.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (onDarkBackground) Color.White.copy(alpha = 0.28f) else SolarGold.copy(alpha = 0.45f),
+            ),
         ) {
             AsyncImage(
-                model = if (!serverLogoUrl.isNullOrBlank()) serverLogoUrl else R.drawable.img_smart_solar_logo_1798193169405,
+                model = if (!serverLogoUrl.isNullOrBlank()) serverLogoUrl else R.drawable.solar_emblem_yemeni_1798215028267,
                 contentDescription = stringResource(R.string.cd_app_logo),
                 placeholder = previewPainter,
-                error = painterResource(R.drawable.img_smart_solar_logo_1798193169405),
+                error = painterResource(R.drawable.solar_emblem_yemeni_1798215028267),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
         }
         if (showText) {
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Column {
                 Text(
                     text = "SMART SOLAR",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = titleColor,
                 )
                 Text(
-                    text = "الطاقة الشمسية الذكية",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SolarEmeraldDark,
+                    text = "منصة الطاقة الشمسية الذكية",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = subColor,
                     fontWeight = FontWeight.Medium,
                 )
             }
         }
+    }
+}
+
+@Composable
+fun CachedDataBanner(
+    message: String,
+    onRetry: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = SolarWarningContainer,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, SolarGold.copy(alpha = 0.45f)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Info,
+                contentDescription = null,
+                tint = SolarWarning,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (onRetry != null) {
+                TextButton(
+                    onClick = onRetry,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text("تحديث", color = SolarEmerald, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun YemeniGeomDivider(modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(10.dp),
+    ) {
+        val midY = size.height / 2f
+        val gold = SolarGold.copy(alpha = 0.55f)
+        val center = size.width / 2f
+        drawLine(gold, androidx.compose.ui.geometry.Offset(0f, midY), androidx.compose.ui.geometry.Offset(center - 18f, midY), strokeWidth = 1.5f)
+        drawLine(gold, androidx.compose.ui.geometry.Offset(center + 18f, midY), androidx.compose.ui.geometry.Offset(size.width, midY), strokeWidth = 1.5f)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(center, midY - 4f)
+            lineTo(center + 6f, midY)
+            lineTo(center, midY + 4f)
+            lineTo(center - 6f, midY)
+            close()
+        }
+        drawPath(path, color = SolarGold)
     }
 }
 
@@ -227,7 +297,7 @@ fun LoginRequiredDialog(
         },
         text = {
             Text(
-                text = "أنشئ حساباً أو سجّل الدخول للاستفادة من هذه الخدمة.",
+                text = "سجّل الدخول أو أنشئ حساباً للاستفادة من هذه الخدمة.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -254,7 +324,7 @@ fun LoginRequiredDialog(
                         .testTag("guest_dialog_register_button"),
                 ) {
                     Text(
-                        text = "إنشاء حساب جديد",
+                        text = "إنشاء حساب",
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
                     )
@@ -306,7 +376,7 @@ fun EmptyStateView(
     modifier: Modifier = Modifier,
 ) {
     val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_onb_explore_1798193170267)
+        painterResource(R.drawable.onb_male_shop_1798215031493)
     } else null
 
     Column(
@@ -318,10 +388,10 @@ fun EmptyStateView(
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = SolarEmeraldContainer,
-            modifier = Modifier.size(136.dp),
+            modifier = Modifier.size(144.dp),
         ) {
             AsyncImage(
-                model = R.drawable.img_onb_explore_1798193170267,
+                model = R.drawable.onb_male_shop_1798215031493,
                 contentDescription = stringResource(R.string.cd_empty_state),
                 placeholder = previewPainter,
                 error = previewPainter,
@@ -836,11 +906,12 @@ fun SolarPrimaryButton(
 fun HeroSolarBanner(
     title: String,
     subtitle: String,
+    ctaLabel: String = "ابدأ تصميم منظومتك",
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val previewPainter = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_onb_explore_1798193170267)
+        painterResource(R.drawable.yemeni_hero_home_1798215030216)
     } else null
 
     Card(
@@ -848,27 +919,39 @@ fun HeroSolarBanner(
             .fillMaxWidth()
             .let { if (onClick != null) it.clickable(onClick = onClick) else it },
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = SolarEmeraldContainer),
-        border = BorderStroke(1.dp, SolarEmeraldSecondary.copy(alpha = 0.35f)),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, SolarGold.copy(alpha = 0.35f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(SolarEmeraldContainer, Color(0xFFFFFBF0))
-                    )
-                )
-        ) {
-            Row(
+        Column {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .aspectRatio(16f / 9f),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                AsyncImage(
+                    model = R.drawable.yemeni_hero_home_1798215030216,
+                    contentDescription = stringResource(R.string.cd_hero_banner),
+                    placeholder = previewPainter,
+                    error = previewPainter,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color(0xCC1E3A30))
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Surface(
                         color = SolarGold,
                         shape = RoundedCornerShape(8.dp),
@@ -876,42 +959,52 @@ fun HeroSolarBanner(
                         Text(
                             text = "SMART SOLAR",
                             style = MaterialTheme.typography.labelSmall,
-                            color = SolarNavy,
+                            color = Color(0xFF222E28),
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = SolarNavy,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
                         fontWeight = FontWeight.Bold,
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = SolarNavy.copy(alpha = 0.78f),
-                        maxLines = 3,
+                        color = Color.White.copy(alpha = 0.92f),
+                        maxLines = 2,
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.White,
-                    shadowElevation = 2.dp,
+            }
+            if (onClick != null) {
+                Row(
                     modifier = Modifier
-                        .size(104.dp)
-                        .aspectRatio(1f),
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    AsyncImage(
-                        model = R.drawable.img_onb_explore_1798193170267,
-                        contentDescription = stringResource(R.string.cd_hero_banner),
-                        placeholder = previewPainter,
-                        error = previewPainter,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                    Text(
+                        text = "احسب احتياجك وعدد الألواح والبطاريات",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = onClick,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SolarEmerald,
+                            contentColor = Color.White,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Text(ctaLabel, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

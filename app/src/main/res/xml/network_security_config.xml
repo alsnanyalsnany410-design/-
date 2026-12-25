@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Production defaults to HTTPS only. Cleartext HTTP is enabled exclusively for local LAN testing with the PHP server. -->
+    <!--
+        Runtime-configurable Base URLs may point to local LAN HTTP servers (e.g. http://10.134.253.35/smart-solar234/api/).
+        Android domain-config cannot wildcard arbitrary user-entered IPv4 addresses, so cleartext HTTP is allowed
+        with system-trusted certificates only. Always deploy production servers over HTTPS.
+    -->
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />

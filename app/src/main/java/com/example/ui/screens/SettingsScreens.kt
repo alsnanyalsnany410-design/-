@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,13 +20,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Notifications
@@ -31,6 +39,7 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,8 +50,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,9 +62,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.api.ConnectionDiagnosticReport
 import com.example.data.api.NotificationItem
 import com.example.data.api.SupportTicketResult
 import com.example.data.api.UserProfile
@@ -68,23 +82,36 @@ import com.example.ui.components.StatusBadge
 import com.example.ui.state.SolarFormatters
 import com.example.ui.state.UiState
 import com.example.ui.theme.SolarAlertContainer
+import com.example.ui.theme.SolarBorderSoft
+import com.example.ui.theme.SolarEarthyGold
+import com.example.ui.theme.SolarEarthyGoldDark
+import com.example.ui.theme.SolarEarthyGoldSoft
+import com.example.ui.theme.SolarForestGreen
+import com.example.ui.theme.SolarSageGreen
 import com.example.ui.theme.SolarSuccess
 import com.example.ui.theme.SolarSuccessContainer
 
+/**
+ * Single-field Server Base URL settings screen.
+ * No split IP / project folder / API path fields.
+ * Shows real diagnostic causes (UnknownHost, ConnectException, Timeout, HTTP status, JSON error, SSL).
+ * Never pretends saving a URL equals a successful connection.
+ */
 @Composable
 fun ServerSettingsScreen(
     currentConfig: ServerConfig,
-    connectionStatus: UiState<String>,
-    onTestConnection: (ServerConfig) -> Unit,
-    onSaveConfig: (ServerConfig) -> Unit,
+    connectionStatus: UiState<ConnectionDiagnosticReport>,
+    savedNotice: String?,
+    onTestConnection: (String) -> Unit,
+    onSaveConfig: (String) -> Boolean,
     onReplayOnboarding: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
-    var host by remember(currentConfig) { mutableStateOf(currentConfig.host) }
-    var projectPath by remember(currentConfig) { mutableStateOf(currentConfig.projectPath) }
-    var apiPath by remember(currentConfig) { mutableStateOf(currentConfig.apiPath) }
-    val previewConfig = remember(host, projectPath, apiPath) {
-        ServerConfig(host = host, projectPath = projectPath, apiPath = apiPath)
+    var baseUrlInput by remember(currentConfig.baseUrl) { mutableStateOf(currentConfig.baseUrl) }
+    var showTechDetails by remember { mutableStateOf(false) }
+
+    val validationError = remember(baseUrlInput) {
+        if (baseUrlInput.isBlank()) null else ServerConfig.validateBaseUrl(baseUrlInput)
     }
 
     Column(
@@ -93,137 +120,288 @@ fun ServerSettingsScreen(
             .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding(),
     ) {
-        SmartSolarTopBar(title = "إعداد الاتصال بالخادم", onBack = onBack)
+        SmartSolarTopBar(
+            title = "إعداد الاتصال بالخادم",
+            subtitle = "رابط واحد مرن للاتصال بخادم PHP",
+            onBack = onBack,
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                text = "يتصل التطبيق مباشرة بخادم SMART SOLAR PHP ADMIN. يمكنك تغيير عنوان IP أو المسار في أي وقت دون إعادة بناء التطبيق.",
+                text = "أدخل أو الصق رابط الاتصال الكامل بخادم SMART SOLAR PHP مهما تغيّر عنوان IP أو اسم النطاق أو المجلدات. يتطبق التغيير فوراً على جميع خدمات الاتصال دون إعادة بناء التطبيق.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            // Single full Base URL input
             OutlinedTextField(
-                value = host,
-                onValueChange = { host = it },
-                label = { Text("عنوان الخادم (IP أو Domain)") },
-                placeholder = { Text("http://10.46.17.35") },
-                leadingIcon = { Icon(Icons.Filled.Dns, null) },
+                value = baseUrlInput,
+                onValueChange = { baseUrlInput = it },
+                label = { Text("رابط الاتصال الكامل بالخادم (Base URL)") },
+                placeholder = { Text(ServerConfig.DEFAULT_BASE_URL) },
+                leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null, tint = SolarForestGreen) },
+                trailingIcon = {
+                    if (baseUrlInput.isNotEmpty()) {
+                        TextButton(onClick = { baseUrlInput = ServerConfig.DEFAULT_BASE_URL }) {
+                            Text("افتراضي", color = SolarEarthyGoldDark, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                },
+                isError = validationError != null,
+                supportingText = {
+                    Text(
+                        validationError
+                            ?: "أمثلة: http://10.134.253.35/smart-solar234/api/ أو https://example.com/project/api/",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("server_host_input"),
-            )
-            OutlinedTextField(
-                value = projectPath,
-                onValueChange = { projectPath = it },
-                label = { Text("مسار المشروع") },
-                placeholder = { Text("/solar-admin") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("server_project_path_input"),
-            )
-            OutlinedTextField(
-                value = apiPath,
-                onValueChange = { apiPath = it },
-                label = { Text("مسار API") },
-                placeholder = { Text("/api/v1/") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("server_api_path_input"),
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color.White,
+                    unfocusedContainerColor = Color.White,
+                    focusedBorderColor = SolarForestGreen,
+                    unfocusedBorderColor = SolarBorderSoft,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("server_base_url_input"),
             )
 
+            // Active saved URL card
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, SolarBorderSoft),
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Info, contentDescription = null, tint = SolarEarthyGoldDark, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "الرابط المستخدم حالياً في التطبيق",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Text(
-                        text = "الرابط النهائي (Base URL)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = previewConfig.baseUrl,
+                        text = currentConfig.baseUrl,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
+                        color = SolarForestGreen,
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "مسار الاختبار: ${previewConfig.baseUrl}app/settings",
+                        text = "مسار اختبار الاتصال: ${ServerConfig.normalizeBaseUrl(baseUrlInput)}app/settings",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
+            // Saved (untested) honest notice
+            if (!savedNotice.isNullOrBlank()) {
+                Surface(
+                    color = SolarEarthyGoldSoft,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, SolarEarthyGold.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+                        Icon(Icons.Filled.Info, contentDescription = null, tint = SolarEarthyGoldDark, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(savedNotice, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+
+            // Real connection test diagnostic status
             when (connectionStatus) {
                 is UiState.Loading -> {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("جاري اختبار الاتصال بالخادم...")
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, SolarBorderSoft),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(14.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                color = SolarForestGreen,
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.5.dp,
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text("جاري فحص الاتصال بالخادم وتحليل الاستجابة...", style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                 }
                 is UiState.Success -> {
+                    val report = connectionStatus.data
                     Surface(
                         color = SolarSuccessContainer,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, SolarForestGreen.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.CloudDone, null, tint = SolarSuccess)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(connectionStatus.data, color = SolarSuccess, style = MaterialTheme.typography.bodyMedium)
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.CloudDone, contentDescription = null, tint = SolarSuccess)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    report.summaryMessage,
+                                    color = SolarSuccess,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            TextButton(
+                                onClick = { showTechDetails = !showTechDetails },
+                                contentPadding = PaddingValues(0.dp),
+                            ) {
+                                Text(if (showTechDetails) "إخفاء التفاصيل التقنية" else "عرض التفاصيل التقنية", color = SolarForestGreen)
+                                Icon(if (showTechDetails) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = SolarForestGreen)
+                            }
+                            AnimatedVisibility(visible = showTechDetails) {
+                                Text(
+                                    text = report.technicalDetails,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
                 is UiState.Error -> {
                     Surface(
                         color = SolarAlertContainer,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.CloudOff, null, tint = MaterialTheme.colorScheme.error)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(connectionStatus.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.Top) {
+                                Icon(Icons.Filled.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    connectionStatus.message,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            if (!connectionStatus.technicalDetails.isNullOrBlank()) {
+                                TextButton(
+                                    onClick = { showTechDetails = !showTechDetails },
+                                    contentPadding = PaddingValues(0.dp),
+                                ) {
+                                    Text(
+                                        if (showTechDetails) "إخفاء التفاصيل التقنية" else "عرض التفاصيل التقنية",
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                    Icon(
+                                        if (showTechDetails) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                                AnimatedVisibility(visible = showTechDetails) {
+                                    Surface(
+                                        color = Color.White,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = connectionStatus.technicalDetails,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(10.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
                 UiState.Idle -> Unit
             }
 
+            // Test Connection Button
             OutlinedButton(
-                onClick = { onTestConnection(previewConfig) },
-                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("test_connection_button"),
+                onClick = { onTestConnection(baseUrlInput) },
+                enabled = connectionStatus !is UiState.Loading,
                 shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.2.dp, SolarForestGreen),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("test_connection_button"),
             ) {
-                Text("اختبار الاتصال (GET /app/settings)")
+                Icon(Icons.Filled.Refresh, contentDescription = null, tint = SolarForestGreen, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("اختبار الاتصال", color = SolarForestGreen, fontWeight = FontWeight.Bold)
             }
 
+            // Save Settings Button
             SolarPrimaryButton(
                 text = "حفظ الإعدادات وتطبيقها",
+                enabled = connectionStatus !is UiState.Loading,
                 testTag = "save_server_config_button",
-                onClick = { onSaveConfig(previewConfig) },
+                onClick = { onSaveConfig(baseUrlInput) },
             )
+
+            // Quick checklist for network timeout causes
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, SolarBorderSoft),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "دليل التحقق السريع عند فشل الاتصال",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        "• تأكد أن الهاتف والحاسوب (خادم PHP) متصلان بنفس شبكة Wi-Fi.\n" +
+                            "• تأكد من تشغيل Apache أو Nginx ومنفذ HTTP (غالباً 80) وسماح جدار الحماية.\n" +
+                            "• جرّب فتح نفس الرابط من متصفح الهاتف مباشرة للتأكد من الاستجابة.\n" +
+                            "• إذا كانت نسخة PHP لا تحتوي على المسار /app/settings فسيظهر خطأ 404 بدلاً من خطأ مهلة الاتصال.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
             if (onReplayOnboarding != null) {
                 OutlinedButton(
                     onClick = onReplayOnboarding,
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("replay_onboarding_button"),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("replay_onboarding_button"),
                     shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, SolarBorderSoft),
                 ) {
-                    Text("إعادة عرض الشاشات التعريفية")
+                    Text("إعادة عرض الشاشات التعريفية", color = MaterialTheme.colorScheme.onSurface)
                 }
             }
 
             ServerGapNoticeCard(
                 title = "ملاحظة الأمان للشبكة",
-                message = "يُسمح بـ HTTP المحلي لأغراض الاختبار على الشبكة الداخلية فقط عبر network_security_config. يُنصح باستخدام HTTPS في بيئة الإنتاج.",
+                message = "يُسمح بـ HTTP محلياً لأغراض الربط الديناميكي مع خادم الشبكة الداخلية عبر عنوان IP قابل للتعديل. عند النشر للإنتاج يُوصى باستخدام HTTPS دائماً.",
             )
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }
@@ -247,7 +425,7 @@ fun NotificationsScreen(
             onBack = onBack,
             actions = {
                 IconButton(onClick = onRefresh) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "تحديث")
+                    Icon(Icons.Filled.Refresh, contentDescription = "تحديث", tint = SolarForestGreen)
                 }
             },
         )
@@ -258,27 +436,36 @@ fun NotificationsScreen(
                 if (state.data.isEmpty()) {
                     EmptyStateView(
                         title = "لا توجد إشعارات حالياً",
-                        subtitle = "ستظهر هنا إشعارات الطلبات والمهام والتحديثات الإدارية.",
+                        subtitle = "ستظهر هنا إشعارات الطلبات والمهام والتحديثات الصادرة من النظام.",
                     )
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+                        contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(state.data, key = { it.id }) { item ->
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, SolarBorderSoft),
                             ) {
                                 Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-                                    Icon(
-                                        Icons.Filled.Notifications,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp),
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = SolarSageGreen,
+                                        modifier = Modifier.size(38.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Filled.Notifications,
+                                                contentDescription = null,
+                                                tint = SolarForestGreen,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
@@ -338,7 +525,7 @@ fun SupportScreen(
         ) {
             ServerGapNoticeCard(
                 title = "سجل التذاكر غير متاح حالياً",
-                message = "تدعم API الحالية إنشاء التذاكر فقط (POST /support/tickets). عرض سجل التذاكر والردود غير منفذ بعد في الخادم.",
+                message = "تدعم واجهة API الحالية إنشاء التذاكر فقط (POST /support/tickets). عرض سجل التذاكر والردود يتطلب تنفيذ مسار القراءة في PHP.",
             )
 
             if (state is UiState.Success) {
@@ -356,11 +543,14 @@ fun SupportScreen(
                             Text("رقم التذكرة: $number", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                         }
                         Spacer(modifier = Modifier.height(10.dp))
-                        Button(onClick = {
-                            subject = ""
-                            message = ""
-                            onReset()
-                        }) { Text("إرسال تذكرة أخرى") }
+                        Button(
+                            onClick = {
+                                subject = ""
+                                message = ""
+                                onReset()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = SolarForestGreen, contentColor = Color.White),
+                        ) { Text("إرسال تذكرة أخرى") }
                     }
                 }
             } else {
@@ -369,6 +559,7 @@ fun SupportScreen(
                     onValueChange = { subject = it },
                     label = { Text("عنوان المشكلة *") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("support_subject_input"),
                 )
                 OutlinedTextField(
@@ -376,6 +567,7 @@ fun SupportScreen(
                     onValueChange = { message = it },
                     label = { Text("تفاصيل المشكلة *") },
                     minLines = 4,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("support_message_input"),
                 )
                 Text("درجة الأولوية", style = MaterialTheme.typography.titleSmall)
@@ -424,7 +616,7 @@ fun ProfileScreen(
             onBack = onBack,
             actions = {
                 IconButton(onClick = onRefresh) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "تحديث البيانات")
+                    Icon(Icons.Filled.Refresh, contentDescription = "تحديث البيانات", tint = SolarForestGreen)
                 }
             },
         )
@@ -437,8 +629,9 @@ fun ProfileScreen(
         ) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, SolarBorderSoft),
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -460,7 +653,7 @@ fun ProfileScreen(
                         }
                         StatusBadge(user?.effectiveStatus)
                     }
-                    HorizontalDivider()
+                    HorizontalDivider(color = SolarBorderSoft)
                     ProfileInfoRow(Icons.Filled.Email, "البريد الإلكتروني", user?.email ?: "—")
                     ProfileInfoRow(Icons.Filled.Phone, "رقم الهاتف", user?.phone ?: "—")
                     ProfileInfoRow(Icons.Filled.LocationCity, "المدينة", user?.city ?: "—")
@@ -481,30 +674,33 @@ fun ProfileScreen(
                 onClick = onOpenNotifications,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, SolarBorderSoft),
             ) {
-                Icon(Icons.Filled.Notifications, null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.Notifications, null, tint = SolarForestGreen, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("الإشعارات")
+                Text("الإشعارات", color = MaterialTheme.colorScheme.onSurface)
             }
 
             OutlinedButton(
                 onClick = onOpenSupport,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, SolarBorderSoft),
             ) {
-                Icon(Icons.Filled.SupportAgent, null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.SupportAgent, null, tint = SolarForestGreen, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("الدعم والمساعدة")
+                Text("الدعم والمساعدة", color = MaterialTheme.colorScheme.onSurface)
             }
 
             OutlinedButton(
                 onClick = onOpenServerSettings,
                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("profile_server_settings_button"),
                 shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, SolarForestGreen.copy(alpha = 0.45f)),
             ) {
-                Icon(Icons.Filled.Dns, null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.Link, null, tint = SolarForestGreen, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("إعداد الاتصال بالخادم (IP)")
+                Text("إعداد رابط الاتصال بالخادم", color = SolarForestGreen, fontWeight = FontWeight.SemiBold)
             }
 
             if (onReplayOnboarding != null) {
@@ -512,8 +708,9 @@ fun ProfileScreen(
                     onClick = onReplayOnboarding,
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("profile_replay_onboarding_button"),
                     shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, SolarBorderSoft),
                 ) {
-                    Text("إعادة عرض الشاشات التعريفية")
+                    Text("إعادة عرض الشاشات التعريفية", color = MaterialTheme.colorScheme.onSurface)
                 }
             }
 
@@ -521,10 +718,11 @@ fun ProfileScreen(
                 onClick = onLogout,
                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("logout_button"),
                 shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
             ) {
                 Icon(Icons.AutoMirrored.Filled.Logout, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("تسجيل الخروج", color = MaterialTheme.colorScheme.error)
+                Text("تسجيل الخروج", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
             }
             Spacer(modifier = Modifier.height(16.dp))
         }
@@ -538,7 +736,7 @@ private fun ProfileInfoRow(
     value: String,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = null, tint = SolarForestGreen, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(10.dp))
         Column {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
