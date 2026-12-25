@@ -3,6 +3,8 @@ package com.example.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,11 +23,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -49,76 +49,117 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.ui.components.SolarPrimaryButton
+import com.example.ui.theme.SolarBgLight
+import com.example.ui.theme.SolarEmerald
+import com.example.ui.theme.SolarEmeraldContainer
 import com.example.ui.theme.SolarEmeraldDark
+import com.example.ui.theme.SolarEmeraldSecondary
 import com.example.ui.theme.SolarGold
+import com.example.ui.theme.SolarGoldContainer
+import com.example.ui.theme.SolarLogoSurface
 import com.example.ui.theme.SolarNavy
+import com.example.ui.theme.SolarOutlineLight
 import kotlinx.coroutines.launch
 
+/**
+ * Instant light-themed Splash Screen.
+ * Makes ZERO network calls and NEVER waits for PHP or session checks.
+ */
 @Composable
 fun SplashScreen(platformName: String = "SMART SOLAR") {
-    val scale = remember { Animatable(0.7f) }
+    val scale = remember { Animatable(0.78f) }
+    val alpha = remember { Animatable(0f) }
+
     LaunchedEffect(Unit) {
+        launch {
+            alpha.animateTo(1f, animationSpec = tween(durationMillis = 480))
+        }
         scale.animateTo(
             targetValue = 1f,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow,
+            ),
         )
     }
+
+    val previewPainter = if (LocalInspectionMode.current) {
+        painterResource(R.drawable.img_smart_solar_logo_1798193169405)
+    } else null
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(SolarEmeraldDark, SolarNavy)
+                    colors = listOf(SolarBgLight, SolarEmeraldContainer, SolarBgLight)
                 )
             ),
         contentAlignment = Alignment.Center,
     ) {
+        // Subtle decorative warm sun halo
+        Box(
+            modifier = Modifier
+                .size(280.dp)
+                .alpha(0.32f)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(SolarGoldContainer, Color.Transparent)
+                    ),
+                    shape = CircleShape,
+                )
+        )
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .scale(scale.value)
+                .alpha(alpha.value)
                 .padding(32.dp),
         ) {
             Surface(
-                modifier = Modifier.size(104.dp),
-                shape = RoundedCornerShape(28.dp),
-                color = Color.White.copy(alpha = 0.12f),
+                modifier = Modifier.size(132.dp),
+                shape = RoundedCornerShape(34.dp),
+                color = SolarLogoSurface,
+                shadowElevation = 6.dp,
+                border = BorderStroke(2.dp, SolarEmeraldSecondary.copy(alpha = 0.28f)),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.WbSunny,
-                        contentDescription = platformName,
-                        tint = SolarGold,
-                        modifier = Modifier.size(58.dp),
-                    )
-                }
+                AsyncImage(
+                    model = R.drawable.img_smart_solar_logo_1798193169405,
+                    contentDescription = platformName,
+                    placeholder = previewPainter,
+                    error = painterResource(R.drawable.img_smart_solar_logo_1798193169405),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(24.dp))
             Text(
                 text = platformName,
                 style = MaterialTheme.typography.displayLarge,
-                color = Color.White,
+                color = SolarNavy,
                 fontWeight = FontWeight.Bold,
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                color = SolarGoldContainer,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, SolarGold.copy(alpha = 0.45f)),
+            ) {
+                Text(
+                    text = "الطاقة الشمسية الذكية",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = SolarEmeraldDark,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "منصة الطاقة الشمسية المتكاملة للعملاء والبائعين والمهندسين",
+                text = "منصتك الموثوقة للمنتجات والمتاجر والخدمات الشمسية",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.85f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(36.dp))
-            CircularProgressIndicator(
-                color = SolarGold,
-                strokeWidth = 3.dp,
-                modifier = Modifier.size(30.dp),
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "جاري التحقق من الاتصال بالخادم والجلسة...",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.72f),
             )
         }
     }
@@ -135,19 +176,19 @@ fun OnboardingScreen(onFinish: () -> Unit) {
     val pages = remember {
         listOf(
             OnboardingPage(
-                title = "تصميم منظومتك الشمسية بدقة",
-                description = "أدخل أحمال منزلك الكهربائية لتحصل على حسابات الألواح والبطاريات والعاكس مباشرة من خادم SMART SOLAR.",
-                imageRes = R.drawable.img_onboarding_design_1798189200134,
+                title = "اكتشف عالم الطاقة الشمسية",
+                description = "تصفح منتجات الطاقة الشمسية ومستلزماتها من المتاجر المتاحة.",
+                imageRes = R.drawable.img_onb_explore_1798193170267,
             ),
             OnboardingPage(
-                title = "منتجات معتمدة ومتاجر موثوقة",
-                description = "تصفح الألواح والعاكسات والبطاريات بعملات YER وSAR وUSD وأرسل طلبات الشراء بكل شفافية.",
-                imageRes = R.drawable.img_hero_solar_1798189199820,
+                title = "صمّم منظومتك الشمسية",
+                description = "تعرّف على إمكانيات حساب استهلاكك وتصميم المنظومة المناسبة لاحتياجاتك.",
+                imageRes = R.drawable.img_onb_design_1798193169546,
             ),
             OnboardingPage(
-                title = "مهندسون ميدانيون لخدمتك",
-                description = "اطلب التركيب أو الصيانة وتابع حالة الإسناد والتقارير الفنية المصورة حتى تأكيد الاستلام.",
-                imageRes = R.drawable.img_onboarding_service_1798189200674,
+                title = "خدمات متكاملة في مكان واحد",
+                description = "اطلب التركيب والصيانة وتابع خدماتك من خلال تطبيق SMART SOLAR.",
+                imageRes = R.drawable.img_onb_services_1798193169937,
             ),
         )
     }
@@ -168,21 +209,36 @@ fun OnboardingScreen(onFinish: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "SMART SOLAR",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = SolarLogoSurface,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    AsyncImage(
+                        model = R.drawable.img_smart_solar_logo_1798193169405,
+                        contentDescription = "SMART SOLAR",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "SMART SOLAR",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = SolarEmerald,
+                )
+            }
             TextButton(
                 onClick = onFinish,
                 modifier = Modifier.testTag("onboarding_skip_button"),
             ) {
-                Text("تخطي")
+                Text("تخطي", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         HorizontalPager(
             state = pagerState,
@@ -197,22 +253,30 @@ fun OnboardingScreen(onFinish: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                AsyncImage(
-                    model = page.imageRes,
-                    contentDescription = page.title,
-                    placeholder = previewPainter,
-                    error = previewPainter,
-                    contentScale = ContentScale.Crop,
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color.White,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.dp, SolarOutlineLight),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(4f / 3f)
-                        .clip(RoundedCornerShape(24.dp)),
-                )
+                        .aspectRatio(4f / 3f),
+                ) {
+                    AsyncImage(
+                        model = page.imageRes,
+                        contentDescription = page.title,
+                        placeholder = previewPainter,
+                        error = previewPainter,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Spacer(modifier = Modifier.height(28.dp))
                 Text(
                     text = page.title,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
+                    color = SolarNavy,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -237,26 +301,45 @@ fun OnboardingScreen(onFinish: () -> Unit) {
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
                         .height(8.dp)
-                        .width(if (active) 28.dp else 8.dp)
+                        .width(if (active) 30.dp else 8.dp)
                         .clip(CircleShape)
-                        .background(
-                            if (active) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outline
-                        )
+                        .background(if (active) SolarEmerald else SolarGold.copy(alpha = 0.4f))
                 )
             }
         }
 
-        SolarPrimaryButton(
-            text = if (pagerState.currentPage == pages.lastIndex) "ابدأ الآن" else "التالي",
-            testTag = "onboarding_next_button",
-            onClick = {
-                if (pagerState.currentPage == pages.lastIndex) {
-                    onFinish()
-                } else {
-                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (pagerState.currentPage > 0) {
+                OutlinedButton(
+                    onClick = {
+                        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, SolarEmerald),
+                    modifier = Modifier
+                        .height(52.dp)
+                        .weight(0.38f)
+                        .testTag("onboarding_prev_button"),
+                ) {
+                    Text("السابق", color = SolarEmerald, fontWeight = FontWeight.Bold)
                 }
-            },
-        )
+            }
+            SolarPrimaryButton(
+                text = if (pagerState.currentPage == pages.lastIndex) "ابدأ الآن" else "التالي",
+                testTag = "onboarding_next_button",
+                onClick = {
+                    if (pagerState.currentPage == pages.lastIndex) {
+                        onFinish()
+                    } else {
+                        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                    }
+                },
+                modifier = Modifier.weight(if (pagerState.currentPage > 0) 0.62f else 1f),
+            )
+        }
     }
 }

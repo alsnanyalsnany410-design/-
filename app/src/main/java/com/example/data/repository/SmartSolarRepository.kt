@@ -89,6 +89,7 @@ class SmartSolarRepository(
     suspend fun saveServerConfig(config: ServerConfig) {
         appPreferences.saveServerConfig(config)
         apiClient.setConfig(config)
+        clearPublicCatalogCache()
     }
 
     suspend fun testConnection(config: ServerConfig): ApiResult<AppSettingsData> =
@@ -126,7 +127,15 @@ class SmartSolarRepository(
         return data.copy(currencies = valid.ifEmpty { CurrencyConfig.DEFAULT_LIST })
     }
 
-    suspend fun setOnboardingDone() = appPreferences.setOnboardingDone(true)
+    suspend fun setOnboardingDone(done: Boolean = true) = appPreferences.setOnboardingDone(done)
+
+    private var cachedCategories: List<CategoryItem>? = null
+    private var cachedAllProducts: List<ProductItem>? = null
+
+    fun clearPublicCatalogCache() {
+        cachedCategories = null
+        cachedAllProducts = null
+    }
 
     fun resolveAssetUrl(path: String?): String? = apiClient.resolveAssetUrl(path)
 
@@ -384,23 +393,45 @@ class SmartSolarRepository(
     }
 
     // ==========================
-    // Catalog
+    // Catalog (Public Read + In-Memory Cache)
     // ==========================
-    suspend fun fetchCategories(): ApiResult<List<CategoryItem>> =
-        safeApiCall { api.getCategories() }
+    suspend fun fetchCategories(forceRefresh: Boolean = false): ApiResult<List<CategoryItem>> {
+        if (!forceRefresh) {
+            cachedCategories?.let { return ApiResult.Success(it) }
+        }
+        val res = safeApiCall { api.getCategories() }
+        if (res is ApiResult.Success) {
+            cachedCategories = res.data
+        }
+        return res
+    }
 
     suspend fun fetchProducts(
         categoryId: Long? = null,
         currency: String? = null,
         query: String? = null,
-    ): ApiResult<List<ProductItem>> =
-        safeApiCall {
+        forceRefresh: Boolean = false,
+    ): ApiResult<List<ProductItem>> {
+        val isUnfiltered = categoryId == null && currency.isNullOrBlank() && query.isNullOrBlank()
+        if (isUnfiltered && !forceRefresh) {
+            cachedAllProducts?.let { return ApiResult.Success(it) }
+        }
+        val res = safeApiCall {
             api.getProducts(
                 categoryId = categoryId,
                 currency = currency?.takeIf { it in CurrencyConfig.SUPPORTED_CURRENCIES },
                 query = query?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
+        if (res is ApiResult.Success) {
+            val publicOnly = res.data.filter { it.isPubliclyAvailable }
+            if (isUnfiltered) {
+                cachedAllProducts = publicOnly
+            }
+            return ApiResult.Success(publicOnly, res.message)
+        }
+        return res
+    }
 
     // ==========================
     // Addresses

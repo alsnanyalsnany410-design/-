@@ -12,6 +12,7 @@ import com.example.data.api.SupportTicketResult
 import com.example.data.api.UserProfile
 import com.example.data.preferences.ServerConfig
 import com.example.data.repository.SmartSolarRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.launch
 enum class AppStartDestination {
     SPLASH,
     ONBOARDING,
+    GUEST_HOME,
     AUTH,
     PARTNER_PENDING,
     CUSTOMER_HOME,
@@ -28,7 +30,10 @@ enum class AppStartDestination {
     ENGINEER_HOME,
 }
 
-class MainViewModel(val repository: SmartSolarRepository) : ViewModel() {
+class MainViewModel(
+    val repository: SmartSolarRepository,
+    private val splashDelayMs: Long = 900L,
+) : ViewModel() {
 
     private val _startDestination = MutableStateFlow(AppStartDestination.SPLASH)
     val startDestination: StateFlow<AppStartDestination> = _startDestination.asStateFlow()
@@ -52,10 +57,18 @@ class MainViewModel(val repository: SmartSolarRepository) : ViewModel() {
     private val _authActionState = MutableStateFlow<UiState<String>>(UiState.Idle)
     val authActionState: StateFlow<UiState<String>> = _authActionState.asStateFlow()
 
+    // Remembers where the guest was browsing before tapping Login/Register
+    private val _pendingReturnRoute = MutableStateFlow<String?>(null)
+    val pendingReturnRoute: StateFlow<String?> = _pendingReturnRoute.asStateFlow()
+
+    private val _authInitialTab = MutableStateFlow("login")
+    val authInitialTab: StateFlow<String> = _authInitialTab.asStateFlow()
+
     private val _cities = MutableStateFlow<List<CityItem>>(emptyList())
     val cities: StateFlow<List<CityItem>> = _cities.asStateFlow()
     private val _citiesUsingFallback = MutableStateFlow(false)
     val citiesUsingFallback: StateFlow<Boolean> = _citiesUsingFallback.asStateFlow()
+    private var citiesFetched = false
 
     private val _notificationsState = MutableStateFlow<UiState<List<NotificationItem>>>(UiState.Idle)
     val notificationsState: StateFlow<UiState<List<NotificationItem>>> = _notificationsState.asStateFlow()
@@ -74,64 +87,52 @@ class MainViewModel(val repository: SmartSolarRepository) : ViewModel() {
             repository.sessionExpiredEvent.collect {
                 _currentUser.value = null
                 _sessionExpiredBanner.value = "انتهت جلسة الدخول، يرجى تسجيل الدخول مرة أخرى."
+                _authInitialTab.value = "login"
                 _startDestination.value = AppStartDestination.AUTH
             }
         }
         bootstrap()
     }
 
+    /**
+     * Strictly offline/local startup: ZERO network calls, ZERO waiting for PHP or session checks.
+     * Opens Splash instantly, then navigates to Onboarding (first run) or Guest Home / saved local role.
+     */
     fun bootstrap() {
         viewModelScope.launch {
             _startDestination.value = AppStartDestination.SPLASH
             _serverConfig.value = repository.initServerConfig()
 
-            // Load cached branding settings immediately for fast startup
+            // Read locally cached branding settings only — no HTTP call at launch
             repository.getCachedAppSettings()?.let { _appSettings.value = it }
-
-            // Fetch live settings if server reachable
-            when (val settingsResult = repository.fetchAppSettings()) {
-                is ApiResult.Success -> _appSettings.value = settingsResult.data
-                is ApiResult.Error -> Unit // Keep cached or default branding
-            }
-
-            // Load Yemen cities
-            loadCities()
 
             val onboardingDone = repository.onboardingDoneFlow.first()
             val token = repository.restoreToken()
-            if (token.isNullOrBlank()) {
-                _startDestination.value = if (onboardingDone) AppStartDestination.AUTH else AppStartDestination.ONBOARDING
+            val savedRole = if (!token.isNullOrBlank()) repository.tokenStore.userTypeFlow.first() else null
+            val savedStatus = if (!token.isNullOrBlank()) repository.tokenStore.userStatusFlow.first() else null
+            val savedName = if (!token.isNullOrBlank()) repository.tokenStore.userNameFlow.first() else null
+            val savedEmail = if (!token.isNullOrBlank()) repository.tokenStore.userEmailFlow.first() else null
+
+            if (splashDelayMs > 0L) {
+                delay(splashDelayMs)
+            }
+
+            if (!onboardingDone) {
+                _startDestination.value = AppStartDestination.ONBOARDING
                 return@launch
             }
 
-            when (val profileRes = repository.fetchProfile()) {
-                is ApiResult.Success -> {
-                    _currentUser.value = profileRes.data
-                    routeForUser(profileRes.data)
-                }
-                is ApiResult.Error -> {
-                    if (profileRes.isUnauthorized) {
-                        _startDestination.value = AppStartDestination.AUTH
-                    } else {
-                        // Offline fallback: preserve stored role only if already known
-                        val savedRole = repository.tokenStore.userTypeFlow.first()
-                        val savedStatus = repository.tokenStore.userStatusFlow.first()
-                        val savedName = repository.tokenStore.userNameFlow.first()
-                        val savedEmail = repository.tokenStore.userEmailFlow.first()
-                        if (!savedRole.isNullOrBlank()) {
-                            val cachedProfile = UserProfile(
-                                userType = savedRole,
-                                status = savedStatus,
-                                fullName = savedName,
-                                email = savedEmail,
-                            )
-                            _currentUser.value = cachedProfile
-                            routeForUser(cachedProfile)
-                        } else {
-                            _startDestination.value = AppStartDestination.AUTH
-                        }
-                    }
-                }
+            if (!token.isNullOrBlank() && !savedRole.isNullOrBlank()) {
+                val cachedProfile = UserProfile(
+                    userType = savedRole,
+                    status = savedStatus,
+                    fullName = savedName,
+                    email = savedEmail,
+                )
+                _currentUser.value = cachedProfile
+                routeForUser(cachedProfile)
+            } else {
+                _startDestination.value = AppStartDestination.GUEST_HOME
             }
         }
     }
@@ -141,15 +142,48 @@ class MainViewModel(val repository: SmartSolarRepository) : ViewModel() {
             "customer" -> AppStartDestination.CUSTOMER_HOME
             "seller" -> if (user.isAccountActive) AppStartDestination.SELLER_HOME else AppStartDestination.PARTNER_PENDING
             "engineer" -> if (user.isAccountActive) AppStartDestination.ENGINEER_HOME else AppStartDestination.PARTNER_PENDING
-            else -> AppStartDestination.AUTH
+            else -> AppStartDestination.GUEST_HOME
         }
     }
 
     fun completeOnboarding() {
         viewModelScope.launch {
-            repository.setOnboardingDone()
-            _startDestination.value = AppStartDestination.AUTH
+            repository.setOnboardingDone(true)
+            val user = _currentUser.value
+            if (user != null) {
+                routeForUser(user)
+            } else {
+                _startDestination.value = AppStartDestination.GUEST_HOME
+            }
         }
+    }
+
+    fun replayOnboarding() {
+        viewModelScope.launch {
+            repository.setOnboardingDone(false)
+            _startDestination.value = AppStartDestination.ONBOARDING
+        }
+    }
+
+    fun openAuth(initialTab: String = "login", returnRoute: String? = null) {
+        _authActionState.value = UiState.Idle
+        _authInitialTab.value = initialTab
+        if (returnRoute != null) {
+            _pendingReturnRoute.value = returnRoute
+        }
+        _startDestination.value = AppStartDestination.AUTH
+    }
+
+    fun consumePendingReturnRoute(): String? {
+        val route = _pendingReturnRoute.value
+        _pendingReturnRoute.value = null
+        return route
+    }
+
+    fun continueAsGuest() {
+        _authActionState.value = UiState.Idle
+        _sessionExpiredBanner.value = null
+        _startDestination.value = AppStartDestination.GUEST_HOME
     }
 
     fun clearAuthActionState() {
@@ -187,12 +221,13 @@ class MainViewModel(val repository: SmartSolarRepository) : ViewModel() {
         viewModelScope.launch {
             repository.saveServerConfig(config)
             _serverConfig.value = config
+            citiesFetched = false
             _connectionStatus.value = UiState.Loading
             when (val res = repository.fetchAppSettings()) {
                 is ApiResult.Success -> {
                     _appSettings.value = res.data
                     _connectionStatus.value = UiState.Success("تم حفظ الإعدادات وتحديث هوية التطبيق من الخادم.")
-                    loadCities()
+                    loadCities(force = true)
                 }
                 is ApiResult.Error -> {
                     _connectionStatus.value = UiState.Error("تم حفظ العنوان، لكن تعذر الاتصال حالياً: ${res.message}")
@@ -201,10 +236,12 @@ class MainViewModel(val repository: SmartSolarRepository) : ViewModel() {
         }
     }
 
-    fun loadCities() {
+    fun loadCities(force: Boolean = false) {
+        if (citiesFetched && !force && _cities.value.isNotEmpty()) return
         viewModelScope.launch {
             when (val res = repository.fetchYemenCities()) {
                 is ApiResult.Success -> {
+                    citiesFetched = true
                     if (res.data.isNotEmpty()) {
                         _cities.value = res.data
                         _citiesUsingFallback.value = false
@@ -223,11 +260,24 @@ class MainViewModel(val repository: SmartSolarRepository) : ViewModel() {
         }
     }
 
-    fun login(email: String, password: String) {
-        if (email.isBlank() || password.isBlank()) {
-            _authActionState.value = UiState.Error("يرجى إدخال البريد الإلكتروني وكلمة المرور.")
+    fun login(email: String, password: String, legacyTextPasswordMode: Boolean = false) {
+        if (email.isBlank()) {
+            _authActionState.value = UiState.Error("يرجى إدخال البريد الإلكتروني.")
             return
         }
+        if (legacyTextPasswordMode) {
+            if (password.isBlank()) {
+                _authActionState.value = UiState.Error("يرجى إدخال كلمة المرور.")
+                return
+            }
+        } else {
+            val pinError = PasswordValidator.validateSixDigitPin(password)
+            if (pinError != null) {
+                _authActionState.value = UiState.Error(pinError)
+                return
+            }
+        }
+
         viewModelScope.launch {
             _authActionState.value = UiState.Loading
             when (val res = repository.login(email, password)) {
@@ -270,17 +320,27 @@ class MainViewModel(val repository: SmartSolarRepository) : ViewModel() {
             _authActionState.value = UiState.Error("رقم الهاتف مطلوب.")
             return
         }
-        if (password.length < 8) {
-            _authActionState.value = UiState.Error("كلمة المرور يجب أن تكون 8 أحرف على الأقل.")
+        val pinError = PasswordValidator.validateSixDigitPin(password)
+        if (pinError != null) {
+            _authActionState.value = UiState.Error(pinError)
             return
         }
+
         viewModelScope.launch {
             _authActionState.value = UiState.Loading
             when (val res = repository.registerCustomer(fullName, email, phone, password, city, address)) {
                 is ApiResult.Success -> {
                     _authActionState.value = UiState.Success(res.message ?: "تم إنشاء حساب العميل بنجاح.")
                     if (!res.data.token.isNullOrBlank()) {
-                        val user = res.data.user ?: UserProfile(fullName = fullName, email = email, phone = phone, city = city, address = address, userType = "customer", status = "active")
+                        val user = res.data.user ?: UserProfile(
+                            fullName = fullName,
+                            email = email,
+                            phone = phone,
+                            city = city,
+                            address = address,
+                            userType = "customer",
+                            status = "active",
+                        )
                         _currentUser.value = user
                         routeForUser(user)
                     }
@@ -318,8 +378,9 @@ class MainViewModel(val repository: SmartSolarRepository) : ViewModel() {
             _authActionState.value = UiState.Error("يرجى إكمال الاسم والبريد الصحيح ورقم الهاتف.")
             return
         }
-        if (password.length < 8) {
-            _authActionState.value = UiState.Error("كلمة المرور يجب أن تكون 8 أحرف على الأقل.")
+        val pinError = PasswordValidator.validateSixDigitPin(password)
+        if (pinError != null) {
+            _authActionState.value = UiState.Error(pinError)
             return
         }
         if (userType == "seller" && shopName.isBlank()) {
@@ -397,7 +458,8 @@ class MainViewModel(val repository: SmartSolarRepository) : ViewModel() {
             _authActionState.value = UiState.Idle
             _notificationsState.value = UiState.Idle
             _profileState.value = UiState.Idle
-            _startDestination.value = AppStartDestination.AUTH
+            _pendingReturnRoute.value = null
+            _startDestination.value = AppStartDestination.GUEST_HOME
         }
     }
 

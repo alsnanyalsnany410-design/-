@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.HourglassTop
@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,27 +66,33 @@ import com.example.ui.components.ServerGapNoticeCard
 import com.example.ui.components.SmartSolarLogo
 import com.example.ui.components.SmartSolarTopBar
 import com.example.ui.components.SolarPrimaryButton
+import com.example.ui.state.PasswordValidator
 import com.example.ui.state.UiState
 import com.example.ui.theme.SolarAlertContainer
+import com.example.ui.theme.SolarEmerald
+import com.example.ui.theme.SolarEmeraldContainer
 import com.example.ui.theme.SolarGold
 import com.example.ui.theme.SolarGoldContainer
+import com.example.ui.theme.SolarGoldDark
 import com.example.ui.theme.SolarNavy
-import com.example.ui.theme.SolarSuccess
-import com.example.ui.theme.SolarSuccessContainer
+import com.example.ui.theme.SolarOutlineLight
 
 @Composable
 fun LoginScreen(
     serverBaseUrl: String,
     sessionExpiredMessage: String?,
     authActionState: UiState<String>,
-    onLogin: (String, String) -> Unit,
+    onLogin: (String, String, Boolean) -> Unit,
     onNavigateCustomerRegister: () -> Unit,
     onNavigatePartnerRegister: (String) -> Unit,
     onOpenServerSettings: () -> Unit,
+    onContinueAsGuest: () -> Unit,
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var legacyMode by remember { mutableStateOf(false) }
+    var localPinError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -101,22 +108,37 @@ fun LoginScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SmartSolarLogo(sizeDp = 50)
-            IconButton(
-                onClick = onOpenServerSettings,
-                modifier = Modifier.testTag("login_server_settings_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Settings,
-                    contentDescription = stringResource(R.string.cd_settings),
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onOpenServerSettings,
+                    modifier = Modifier.testTag("login_server_settings_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = stringResource(R.string.cd_settings),
+                        tint = SolarEmerald,
+                    )
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+
+        TextButton(
+            onClick = onContinueAsGuest,
+            modifier = Modifier.testTag("continue_as_guest_button"),
+        ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp), tint = SolarEmerald)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("العودة للتصفح كزائر", color = SolarEmerald, fontWeight = FontWeight.SemiBold)
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         Text(
             text = "مرحباً بعودتك",
             style = MaterialTheme.typography.headlineLarge,
+            color = SolarNavy,
             fontWeight = FontWeight.Bold,
         )
         Text(
@@ -130,7 +152,7 @@ fun LoginScreen(
         if (!sessionExpiredMessage.isNullOrBlank()) {
             Surface(
                 color = SolarAlertContainer,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -145,8 +167,9 @@ fun LoginScreen(
 
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(22.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, SolarOutlineLight),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
@@ -154,9 +177,10 @@ fun LoginScreen(
                     value = email,
                     onValueChange = { email = it },
                     label = { Text("البريد الإلكتروني") },
-                    leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null, tint = SolarEmerald) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("login_email_input"),
@@ -164,9 +188,27 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
                     value = password,
-                    onValueChange = { password = it },
-                    label = { Text("كلمة المرور") },
-                    leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                    onValueChange = { raw ->
+                        if (legacyMode) {
+                            password = raw
+                            localPinError = null
+                        } else {
+                            val sanitized = PasswordValidator.sanitizePinInput(raw)
+                            password = sanitized
+                            localPinError = if (raw.any { it !in '0'..'9' }) {
+                                "يُسمح بالأرقام فقط من 0 إلى 9 (بدون حروف أو رموز)."
+                            } else if (raw.length > PasswordValidator.REQUIRED_LENGTH) {
+                                "كلمة المرور يجب ألا تزيد عن 6 أرقام."
+                            } else {
+                                null
+                            }
+                        }
+                    },
+                    label = {
+                        Text(if (legacyMode) "كلمة المرور (حساب قديم)" else "كلمة المرور (6 أرقام فقط)")
+                    },
+                    placeholder = { Text(if (legacyMode) "أدخل كلمة مرورك الحالية" else "مثال: 123456") },
+                    leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null, tint = SolarEmerald) },
                     trailingIcon = {
                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
                             Icon(
@@ -175,60 +217,107 @@ fun LoginScreen(
                             )
                         }
                     },
+                    isError = localPinError != null,
+                    supportingText = {
+                        Text(
+                            text = localPinError
+                                ?: if (legacyMode) "وضع الحساب القديم لا يغيّر كلمة مرورك المخزنة في PHP."
+                                else "أدخل 6 أرقام بالضبط من 0 إلى 9 (${password.length}/6)",
+                        )
+                    },
                     visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (legacyMode) KeyboardType.Password else KeyboardType.NumberPassword
+                    ),
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("login_password_input"),
                 )
 
-                if (authActionState is UiState.Error) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                TextButton(
+                    onClick = {
+                        legacyMode = !legacyMode
+                        password = ""
+                        localPinError = null
+                    },
+                    modifier = Modifier.align(Alignment.Start),
+                ) {
                     Text(
-                        text = authActionState.message,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = if (legacyMode) "العودة إلى رمز الدخول من 6 أرقام"
+                        else "لديك حساب قديم بكلمة مرور نصية؟",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = SolarGoldDark,
                     )
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                if (authActionState is UiState.Error) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        color = SolarAlertContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = authActionState.message,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 SolarPrimaryButton(
                     text = "تسجيل الدخول",
                     isLoading = authActionState is UiState.Loading,
                     testTag = "login_submit_button",
-                    onClick = { onLogin(email, password) },
+                    onClick = {
+                        if (!legacyMode) {
+                            val err = PasswordValidator.validateSixDigitPin(password)
+                            if (err != null) {
+                                localPinError = err
+                                return@SolarPrimaryButton
+                            }
+                        }
+                        localPinError = null
+                        onLogin(email, password, legacyMode)
+                    },
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         ServerGapNoticeCard(
-            title = "استعادة كلمة المرور غير متاحة عبر API",
-            message = "مسار إعادة تعيين كلمة المرور غير منفذ حالياً في الخادم (راجع API_GAPS_REPORT.md). تواصل مع إدارة SMART SOLAR عند الحاجة.",
+            title = "توافق كلمة المرور (6 أرقام) مع خادم PHP",
+            message = "التطبيق يفرض 6 أرقام فقط افتراضياً ولا يغيّر كلمات مرور الحسابات القديمة في الخادم. يمكن للحسابات القديمة استخدام خيار «حساب قديم» دون تعطل.",
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         Text(
             text = "ليس لديك حساب؟ أنشئ حسابك الجديد:",
             style = MaterialTheme.typography.titleSmall,
+            color = SolarNavy,
+            fontWeight = FontWeight.Bold,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(modifier = Modifier.height(10.dp))
         OutlinedButton(
             onClick = onNavigateCustomerRegister,
+            border = BorderStroke(1.2.dp, SolarEmerald),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
                 .testTag("open_customer_register_button"),
             shape = RoundedCornerShape(14.dp),
         ) {
-            Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Person, contentDescription = null, tint = SolarEmerald, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("تسجيل حساب عميل جديد")
+            Text("تسجيل حساب عميل جديد", color = SolarEmerald, fontWeight = FontWeight.SemiBold)
         }
         Spacer(modifier = Modifier.height(8.dp))
         Row(
@@ -237,35 +326,38 @@ fun LoginScreen(
         ) {
             OutlinedButton(
                 onClick = { onNavigatePartnerRegister("seller") },
+                border = BorderStroke(1.dp, SolarOutlineLight),
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
                     .testTag("open_seller_register_button"),
                 shape = RoundedCornerShape(14.dp),
             ) {
-                Icon(Icons.Filled.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.Storefront, contentDescription = null, tint = SolarGoldDark, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("انضمام بائع")
+                Text("انضمام بائع", color = SolarNavy)
             }
             OutlinedButton(
                 onClick = { onNavigatePartnerRegister("engineer") },
+                border = BorderStroke(1.dp, SolarOutlineLight),
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
                     .testTag("open_engineer_register_button"),
                 shape = RoundedCornerShape(14.dp),
             ) {
-                Icon(Icons.Filled.Engineering, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.Engineering, contentDescription = null, tint = SolarEmerald, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("انضمام مهندس")
+                Text("انضمام مهندس", color = SolarNavy)
             }
         }
 
         Spacer(modifier = Modifier.height(18.dp))
 
         Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = RoundedCornerShape(12.dp),
+            color = SolarEmeraldContainer,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, SolarOutlineLight),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
@@ -282,11 +374,12 @@ fun LoginScreen(
                     Text(
                         text = serverBaseUrl,
                         style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
+                        color = SolarNavy,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
                 TextButton(onClick = onOpenServerSettings) {
-                    Text("تغيير")
+                    Text("تغيير", color = SolarEmerald, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -298,16 +391,20 @@ fun CustomerRegisterScreen(
     cities: List<CityItem>,
     citiesUsingFallback: Boolean,
     authActionState: UiState<String>,
+    onNeedCities: () -> Unit,
     onRegister: (String, String, String, String, String, String) -> Unit,
     onBack: () -> Unit,
 ) {
+    LaunchedEffect(Unit) { onNeedCities() }
+
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var city by remember { mutableStateOf(cities.firstOrNull()?.displayName ?: "") }
+    var city by remember(cities) { mutableStateOf(cities.firstOrNull()?.displayName ?: "") }
     var address by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var localPinError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -324,8 +421,8 @@ fun CustomerRegisterScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ServerGapNoticeCard(
-                title = "ملاحظة الصورة الشخصية",
-                message = "مسار تسجيل العميل الحالي لا يدعم رفع صورة شخصية. يمكنك إكمال التسجيل الآن بالبيانات الأساسية المعتمدة.",
+                title = "ملاحظة الصورة الشخصية وتنسيق كلمة المرور",
+                message = "التسجيل يعتمد رمز مرور من 6 أرقام فقط (مثال: 123456). إذا كان خادم PHP يفرض حداً أدنى 8 أحرف، سيظهر رد الخادم مباشرة دون تغيير بيانات قديمة.",
             )
             if (citiesUsingFallback) {
                 ServerGapNoticeCard(
@@ -337,33 +434,44 @@ fun CustomerRegisterScreen(
                 value = fullName,
                 onValueChange = { fullName = it },
                 label = { Text("الاسم الكامل *") },
-                leadingIcon = { Icon(Icons.Filled.Person, null) },
+                leadingIcon = { Icon(Icons.Filled.Person, null, tint = SolarEmerald) },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().testTag("reg_name_input"),
             )
             OutlinedTextField(
                 value = email,
                 onValueChange = { email = it },
                 label = { Text("البريد الإلكتروني *") },
-                leadingIcon = { Icon(Icons.Filled.Email, null) },
+                leadingIcon = { Icon(Icons.Filled.Email, null, tint = SolarEmerald) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().testTag("reg_email_input"),
             )
             OutlinedTextField(
                 value = phone,
                 onValueChange = { phone = it },
                 label = { Text("رقم الهاتف *") },
-                leadingIcon = { Icon(Icons.Filled.Phone, null) },
+                leadingIcon = { Icon(Icons.Filled.Phone, null, tint = SolarEmerald) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().testTag("reg_phone_input"),
             )
             OutlinedTextField(
                 value = password,
-                onValueChange = { password = it },
-                label = { Text("كلمة المرور (8 أحرف على الأقل) *") },
-                leadingIcon = { Icon(Icons.Filled.Lock, null) },
+                onValueChange = { raw ->
+                    password = PasswordValidator.sanitizePinInput(raw)
+                    localPinError = when {
+                        raw.any { it !in '0'..'9' } -> "يُسمح بالأرقام فقط من 0 إلى 9 (بدون حروف أو رموز)."
+                        raw.length > PasswordValidator.REQUIRED_LENGTH -> "كلمة المرور يجب ألا تزيد عن 6 أرقام."
+                        else -> null
+                    }
+                },
+                label = { Text("كلمة المرور (6 أرقام فقط) *") },
+                placeholder = { Text("123456") },
+                leadingIcon = { Icon(Icons.Filled.Lock, null, tint = SolarEmerald) },
                 trailingIcon = {
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
                         Icon(
@@ -372,22 +480,30 @@ fun CustomerRegisterScreen(
                         )
                     }
                 },
+                isError = localPinError != null,
+                supportingText = {
+                    Text(localPinError ?: "6 أرقام بالضبط من 0 إلى 9 (${password.length}/6)")
+                },
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().testTag("reg_password_input"),
             )
             OutlinedTextField(
                 value = city,
                 onValueChange = { city = it },
                 label = { Text("المدينة / المحافظة") },
-                leadingIcon = { Icon(Icons.Filled.LocationCity, null) },
+                leadingIcon = { Icon(Icons.Filled.LocationCity, null, tint = SolarEmerald) },
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = address,
                 onValueChange = { address = it },
                 label = { Text("العنوان التفصيلي") },
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 2,
             )
@@ -400,7 +516,15 @@ fun CustomerRegisterScreen(
                 text = "إنشاء الحساب",
                 isLoading = authActionState is UiState.Loading,
                 testTag = "reg_submit_button",
-                onClick = { onRegister(fullName, email, phone, password, city, address) },
+                onClick = {
+                    val err = PasswordValidator.validateSixDigitPin(password)
+                    if (err != null) {
+                        localPinError = err
+                        return@SolarPrimaryButton
+                    }
+                    localPinError = null
+                    onRegister(fullName, email, phone, password, city, address)
+                },
             )
             Spacer(modifier = Modifier.height(16.dp))
         }
@@ -412,6 +536,7 @@ fun PartnerRegisterScreen(
     initialRole: String,
     cities: List<CityItem>,
     authActionState: UiState<String>,
+    onNeedCities: () -> Unit,
     onSubmitPartner: (
         userType: String,
         fullName: String,
@@ -436,12 +561,16 @@ fun PartnerRegisterScreen(
     ) -> Unit,
     onBack: () -> Unit,
 ) {
+    LaunchedEffect(Unit) { onNeedCities() }
+
     var role by remember { mutableStateOf(if (initialRole == "engineer") "engineer" else "seller") }
     var fullName by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var city by remember { mutableStateOf(cities.firstOrNull()?.displayName ?: "") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var localPinError by remember { mutableStateOf<String?>(null) }
+    var city by remember(cities) { mutableStateOf(cities.firstOrNull()?.displayName ?: "") }
     var address by remember { mutableStateOf("") }
 
     // Seller fields
@@ -493,18 +622,48 @@ fun PartnerRegisterScreen(
                 )
             }
 
-            OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("الاسم الكامل *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("البريد الإلكتروني *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("رقم الهاتف *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("كلمة المرور (8 أحرف+) *") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = city, onValueChange = { city = it }, label = { Text("المدينة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("العنوان") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("الاسم الكامل *") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("البريد الإلكتروني *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("رقم الهاتف *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = password,
+                onValueChange = { raw ->
+                    password = PasswordValidator.sanitizePinInput(raw)
+                    localPinError = when {
+                        raw.any { it !in '0'..'9' } -> "يُسمح بالأرقام فقط من 0 إلى 9 (بدون حروف أو رموز)."
+                        raw.length > PasswordValidator.REQUIRED_LENGTH -> "كلمة المرور يجب ألا تزيد عن 6 أرقام."
+                        else -> null
+                    }
+                },
+                label = { Text("كلمة المرور (6 أرقام فقط) *") },
+                placeholder = { Text("123456") },
+                leadingIcon = { Icon(Icons.Filled.Lock, null, tint = SolarEmerald) },
+                trailingIcon = {
+                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Icon(
+                            if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = stringResource(R.string.cd_password_visibility),
+                        )
+                    }
+                },
+                isError = localPinError != null,
+                supportingText = {
+                    Text(localPinError ?: "6 أرقام بالضبط من 0 إلى 9 (${password.length}/6)")
+                },
+                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().testTag("partner_reg_password_input"),
+            )
+            OutlinedTextField(value = city, onValueChange = { city = it }, label = { Text("المدينة") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("العنوان") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
 
             if (role == "seller") {
-                Text("بيانات المتجر", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                OutlinedTextField(value = shopName, onValueChange = { shopName = it }, label = { Text("اسم المتجر *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = shopDescription, onValueChange = { shopDescription = it }, label = { Text("وصف المتجر") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = shopSpecs, onValueChange = { shopSpecs = it }, label = { Text("مواصفات المحل والخدمات") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                Text("بيانات المتجر", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = SolarNavy)
+                OutlinedTextField(value = shopName, onValueChange = { shopName = it }, label = { Text("اسم المتجر *") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = shopDescription, onValueChange = { shopDescription = it }, label = { Text("وصف المتجر") }, minLines = 2, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = shopSpecs, onValueChange = { shopSpecs = it }, label = { Text("مواصفات المحل والخدمات") }, minLines = 2, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                 ImagePickerStrip(
                     label = "صورة المحل (shop_photo)",
                     selectedUris = shopPhoto,
@@ -527,16 +686,16 @@ fun PartnerRegisterScreen(
                     onRemoveUri = { shopDocs = shopDocs - it },
                 )
             } else {
-                Text("بيانات المهندس", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("بيانات المهندس", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = SolarNavy)
                 ServerGapNoticeCard(
                     title = "تنويه بخصوص الشهادات المستقلة",
                     message = "مسار الانضمام الحالي يدعم الصورة الشخصية ومعرض الأعمال (portfolio_images) فقط، ولا يدعم رفع ملفات شهادات مستقلة بعد.",
                 )
-                OutlinedTextField(value = specialization, onValueChange = { specialization = it }, label = { Text("التخصص *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = qualifications, onValueChange = { qualifications = it }, label = { Text("المؤهل العلمي") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = experienceYears, onValueChange = { experienceYears = it }, label = { Text("سنوات الخبرة") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = experienceText, onValueChange = { experienceText = it }, label = { Text("ملخص الخبرات") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = previousWork, onValueChange = { previousWork = it }, label = { Text("الأعمال السابقة") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = specialization, onValueChange = { specialization = it }, label = { Text("التخصص *") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = qualifications, onValueChange = { qualifications = it }, label = { Text("المؤهل العلمي") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = experienceYears, onValueChange = { experienceYears = it }, label = { Text("سنوات الخبرة") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = experienceText, onValueChange = { experienceText = it }, label = { Text("ملخص الخبرات") }, minLines = 2, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = previousWork, onValueChange = { previousWork = it }, label = { Text("الأعمال السابقة") }, minLines = 2, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                 ImagePickerStrip(
                     label = "الصورة الشخصية (engineer_photo)",
                     selectedUris = engineerPhoto,
@@ -562,6 +721,12 @@ fun PartnerRegisterScreen(
                 isLoading = authActionState is UiState.Loading,
                 testTag = "partner_register_submit",
                 onClick = {
+                    val err = PasswordValidator.validateSixDigitPin(password)
+                    if (err != null) {
+                        localPinError = err
+                        return@SolarPrimaryButton
+                    }
+                    localPinError = null
                     onSubmitPartner(
                         role, fullName, email, phone, password, city, address,
                         shopName, shopDescription, shopSpecs,
@@ -596,12 +761,13 @@ fun PartnerPendingScreen(
             modifier = Modifier.size(96.dp),
             shape = RoundedCornerShape(28.dp),
             color = SolarGoldContainer,
+            border = BorderStroke(1.dp, SolarGold.copy(alpha = 0.45f)),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Filled.HourglassTop,
                     contentDescription = null,
-                    tint = SolarGold,
+                    tint = SolarGoldDark,
                     modifier = Modifier.size(50.dp),
                 )
             }
@@ -610,6 +776,7 @@ fun PartnerPendingScreen(
         Text(
             text = "حسابك قيد مراجعة الإدارة",
             style = MaterialTheme.typography.headlineMedium,
+            color = SolarNavy,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
         )
@@ -622,7 +789,7 @@ fun PartnerPendingScreen(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
+            color = SolarEmeraldContainer,
             shape = RoundedCornerShape(10.dp),
         ) {
             Text(
@@ -641,10 +808,11 @@ fun PartnerPendingScreen(
         Spacer(modifier = Modifier.height(12.dp))
         OutlinedButton(
             onClick = onLogout,
+            border = BorderStroke(1.dp, SolarEmerald),
             modifier = Modifier.fillMaxWidth().height(48.dp),
             shape = RoundedCornerShape(14.dp),
         ) {
-            Text("العودة إلى تسجيل الدخول")
+            Text("العودة للتصفح كزائر", color = SolarEmerald, fontWeight = FontWeight.SemiBold)
         }
     }
 }

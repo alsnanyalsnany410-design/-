@@ -77,6 +77,7 @@ fun ServerSettingsScreen(
     connectionStatus: UiState<String>,
     onTestConnection: (ServerConfig) -> Unit,
     onSaveConfig: (ServerConfig) -> Unit,
+    onReplayOnboarding: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     var host by remember(currentConfig) { mutableStateOf(currentConfig.host) }
@@ -208,6 +209,16 @@ fun ServerSettingsScreen(
                 testTag = "save_server_config_button",
                 onClick = { onSaveConfig(previewConfig) },
             )
+
+            if (onReplayOnboarding != null) {
+                OutlinedButton(
+                    onClick = onReplayOnboarding,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("replay_onboarding_button"),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("إعادة عرض الشاشات التعريفية")
+                }
+            }
 
             ServerGapNoticeCard(
                 title = "ملاحظة الأمان للشبكة",
@@ -399,6 +410,7 @@ fun ProfileScreen(
     onOpenSupport: () -> Unit,
     onOpenNotifications: () -> Unit,
     onLogout: () -> Unit,
+    onReplayOnboarding: (() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     extraActions: @Composable () -> Unit = {},
 ) {
@@ -493,6 +505,16 @@ fun ProfileScreen(
                 Icon(Icons.Filled.Dns, null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("إعداد الاتصال بالخادم (IP)")
+            }
+
+            if (onReplayOnboarding != null) {
+                OutlinedButton(
+                    onClick = onReplayOnboarding,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("profile_replay_onboarding_button"),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("إعادة عرض الشاشات التعريفية")
+                }
             }
 
             OutlinedButton(

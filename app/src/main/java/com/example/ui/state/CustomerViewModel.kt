@@ -13,6 +13,7 @@ import com.example.data.api.ReviewRequest
 import com.example.data.api.SolarAppliancePayload
 import com.example.data.api.SolarDesignRequest
 import com.example.data.api.SolarDesignResult
+import com.example.data.api.StoreSummary
 import com.example.data.repository.SmartSolarRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +27,10 @@ class CustomerViewModel(private val repository: SmartSolarRepository) : ViewMode
 
     private val _productsState = MutableStateFlow<UiState<List<ProductItem>>>(UiState.Idle)
     val productsState: StateFlow<UiState<List<ProductItem>>> = _productsState.asStateFlow()
+
+    // Full unfiltered snapshot used to build the real Stores & Sellers directory without cross-contamination
+    private val _storesState = MutableStateFlow<UiState<List<StoreSummary>>>(UiState.Idle)
+    val storesState: StateFlow<UiState<List<StoreSummary>>> = _storesState.asStateFlow()
 
     private val _selectedCategoryId = MutableStateFlow<Long?>(null)
     val selectedCategoryId: StateFlow<Long?> = _selectedCategoryId.asStateFlow()
@@ -72,17 +77,58 @@ class CustomerViewModel(private val repository: SmartSolarRepository) : ViewMode
 
     private var nextApplianceId = 1L
 
-    fun loadHomeData() {
-        loadCategories()
-        loadProducts()
+    /**
+     * Loads public categories and products lazily ONLY when a browsing screen needs them.
+     * Reuses cached Success states unless forceRefresh = true to avoid redundant network requests.
+     */
+    fun ensurePublicCatalogLoaded(forceRefresh: Boolean = false) {
+        if (forceRefresh || _categoriesState.value is UiState.Idle) {
+            loadCategories(forceRefresh)
+        }
+        if (forceRefresh || _productsState.value is UiState.Idle) {
+            loadProducts(
+                categoryId = if (forceRefresh) _selectedCategoryId.value else null,
+                currency = if (forceRefresh) _selectedCurrencyFilter.value else null,
+                query = if (forceRefresh) _searchQuery.value else "",
+                forceRefresh = forceRefresh,
+            )
+        }
+    }
+
+    /**
+     * Ensures the approved active stores list is populated from real unfiltered server products.
+     */
+    fun ensureStoresLoaded(forceRefresh: Boolean = false) {
+        if (!forceRefresh && _storesState.value is UiState.Success) return
+        viewModelScope.launch {
+            _storesState.value = UiState.Loading
+            when (val res = repository.fetchProducts(categoryId = null, currency = null, query = null, forceRefresh = forceRefresh)) {
+                is ApiResult.Success -> {
+                    val stores = StoreSummary.fromProducts(res.data)
+                    _storesState.value = UiState.Success(stores)
+                    // Also hydrate productsState if still idle so we don't fetch twice
+                    if (_productsState.value is UiState.Idle) {
+                        _productsState.value = UiState.Success(res.data)
+                    }
+                }
+                is ApiResult.Error -> {
+                    _storesState.value = UiState.Error(res.message, res.isUnauthorized)
+                }
+            }
+        }
+    }
+
+    fun loadHomeData(forceRefresh: Boolean = false) {
+        ensurePublicCatalogLoaded(forceRefresh)
+        ensureStoresLoaded(forceRefresh)
         loadAddresses()
         loadOrders()
     }
 
-    fun loadCategories() {
+    fun loadCategories(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             _categoriesState.value = UiState.Loading
-            when (val res = repository.fetchCategories()) {
+            when (val res = repository.fetchCategories(forceRefresh = forceRefresh)) {
                 is ApiResult.Success -> _categoriesState.value = UiState.Success(res.data)
                 is ApiResult.Error -> _categoriesState.value = UiState.Error(res.message, res.isUnauthorized)
             }
@@ -93,17 +139,42 @@ class CustomerViewModel(private val repository: SmartSolarRepository) : ViewMode
         categoryId: Long? = _selectedCategoryId.value,
         currency: String? = _selectedCurrencyFilter.value,
         query: String = _searchQuery.value,
+        forceRefresh: Boolean = false,
     ) {
         _selectedCategoryId.value = categoryId
         _selectedCurrencyFilter.value = currency
         _searchQuery.value = query
         viewModelScope.launch {
             _productsState.value = UiState.Loading
-            when (val res = repository.fetchProducts(categoryId, currency, query)) {
-                is ApiResult.Success -> _productsState.value = UiState.Success(res.data)
+            when (val res = repository.fetchProducts(categoryId, currency, query, forceRefresh)) {
+                is ApiResult.Success -> {
+                    _productsState.value = UiState.Success(res.data)
+                    // Keep stores directory fresh when we just fetched the full unfiltered catalog
+                    if (categoryId == null && currency.isNullOrBlank() && query.isBlank()) {
+                        _storesState.value = UiState.Success(StoreSummary.fromProducts(res.data))
+                    }
+                }
                 is ApiResult.Error -> _productsState.value = UiState.Error(res.message, res.isUnauthorized)
             }
         }
+    }
+
+    fun findStoreForProduct(product: ProductItem): StoreSummary? {
+        val currentStores = (_storesState.value as? UiState.Success)?.data
+        val match = currentStores?.firstOrNull { it.storeKey == product.storeKey }
+        if (match != null) return match
+        // Fallback: build single-store view from currently loaded products strictly matching this seller key
+        val loadedProducts = (_productsState.value as? UiState.Success)?.data.orEmpty()
+        val sellerProducts = loadedProducts.filter { it.storeKey == product.storeKey && it.isPubliclyAvailable }
+        return StoreSummary.fromProducts(if (sellerProducts.isNotEmpty()) sellerProducts else listOf(product)).firstOrNull()
+    }
+
+    fun clearSessionForLogout() {
+        _cartItems.value = emptyList()
+        _addressesState.value = UiState.Idle
+        _ordersState.value = UiState.Idle
+        _orderActionState.value = UiState.Idle
+        _designResultState.value = UiState.Idle
     }
 
     fun addToCart(product: ProductItem, qty: Int = 1): Boolean {

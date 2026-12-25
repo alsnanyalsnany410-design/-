@@ -207,6 +207,20 @@ data class ProductItem(
     @Json(name = "seller_id") val sellerId: Long? = null,
     @Json(name = "shop_name") val shopName: String? = null,
     @Json(name = "seller_name") val sellerName: String? = null,
+    @Json(name = "shop_description") val shopDescription: String? = null,
+    @Json(name = "seller_description") val sellerDescription: String? = null,
+    @Json(name = "shop_logo") val shopLogo: String? = null,
+    @Json(name = "seller_logo") val sellerLogo: String? = null,
+    @Json(name = "shop_photo") val shopPhoto: String? = null,
+    @Json(name = "seller_photo") val sellerPhoto: String? = null,
+    @Json(name = "seller_city") val sellerCity: String? = null,
+    @Json(name = "city") val city: String? = null,
+    @Json(name = "seller_address") val sellerAddress: String? = null,
+    @Json(name = "address") val address: String? = null,
+    @Json(name = "seller_status") val sellerStatus: String? = null,
+    @Json(name = "status") val status: String? = null,
+    @Json(name = "is_active") val isActive: Int? = null,
+    @Json(name = "is_published") val isPublished: Int? = null,
     @Json(name = "rating") val rating: Double? = null,
     @Json(name = "avg_rating") val avgRating: Double? = null,
     @Json(name = "reviews_count") val reviewsCount: Int? = null,
@@ -215,10 +229,84 @@ data class ProductItem(
     @Json(name = "images") val images: List<String> = emptyList(),
 ) {
     val displayName: String get() = nameAr ?: name ?: "منتج شمسي"
-    val displayStore: String get() = shopName ?: sellerName ?: "متجر معتمد"
+    val displayStore: String get() = shopName?.takeIf { it.isNotBlank() } ?: sellerName?.takeIf { it.isNotBlank() } ?: "متجر معتمد"
+    val displaySellerName: String? get() = sellerName?.takeIf { it.isNotBlank() }
+    val displayShopDescription: String? get() = shopDescription?.takeIf { it.isNotBlank() } ?: sellerDescription?.takeIf { it.isNotBlank() }
+    val displayShopLogo: String? get() = shopLogo?.takeIf { it.isNotBlank() } ?: sellerLogo?.takeIf { it.isNotBlank() }
+    val displayShopPhoto: String? get() = shopPhoto?.takeIf { it.isNotBlank() } ?: sellerPhoto?.takeIf { it.isNotBlank() }
+    val displayCity: String? get() = sellerCity?.takeIf { it.isNotBlank() } ?: city?.takeIf { it.isNotBlank() }
+    val displayAddress: String? get() = sellerAddress?.takeIf { it.isNotBlank() } ?: address?.takeIf { it.isNotBlank() }
     val displayRating: Double? get() = rating ?: avgRating
     val primaryImage: String? get() = image ?: imageUrl ?: images.firstOrNull()
+
+    /**
+     * Unique stable key identifying the seller/store for strict product isolation.
+     */
+    val storeKey: String get() = if (sellerId != null && sellerId > 0) "seller_$sellerId" else "name_${displayStore.trim().lowercase()}"
+
+    /**
+     * Respects server-provided visibility/status flags if returned by PHP.
+     * Hidden, inactive, draft, rejected, or unpublished items are never shown to guests.
+     */
+    val isPubliclyAvailable: Boolean
+        get() {
+            if (isActive == 0) return false
+            if (isPublished == 0) return false
+            val st = status?.trim()?.lowercase()
+            if (st in listOf("draft", "hidden", "inactive", "archived", "deleted", "rejected", "pending", "unpublished")) {
+                return false
+            }
+            val sst = sellerStatus?.trim()?.lowercase()
+            if (sst in listOf("pending", "rejected", "suspended", "banned", "inactive", "disabled")) {
+                return false
+            }
+            return true
+        }
 }
+
+/**
+ * Approved active seller/store summary constructed strictly from real server product records
+ * (until dedicated GET /stores and GET /stores/{id} endpoints are implemented in PHP).
+ */
+data class StoreSummary(
+    val storeKey: String,
+    val sellerId: Long?,
+    val shopName: String,
+    val sellerName: String?,
+    val description: String?,
+    val logoUrl: String?,
+    val coverPhotoUrl: String?,
+    val city: String?,
+    val address: String?,
+    val products: List<ProductItem>,
+) {
+    val productCount: Int get() = products.size
+
+    companion object {
+        fun fromProducts(products: List<ProductItem>): List<StoreSummary> {
+            val publicProducts = products.filter { it.isPubliclyAvailable }
+            return publicProducts
+                .groupBy { it.storeKey }
+                .map { (key, sellerProducts) ->
+                    val first = sellerProducts.first()
+                    StoreSummary(
+                        storeKey = key,
+                        sellerId = sellerProducts.firstNotNullOfOrNull { it.sellerId },
+                        shopName = first.displayStore,
+                        sellerName = sellerProducts.firstNotNullOfOrNull { it.displaySellerName },
+                        description = sellerProducts.firstNotNullOfOrNull { it.displayShopDescription },
+                        logoUrl = sellerProducts.firstNotNullOfOrNull { it.displayShopLogo },
+                        coverPhotoUrl = sellerProducts.firstNotNullOfOrNull { it.displayShopPhoto },
+                        city = sellerProducts.firstNotNullOfOrNull { it.displayCity },
+                        address = sellerProducts.firstNotNullOfOrNull { it.displayAddress },
+                        products = sellerProducts,
+                    )
+                }
+                .sortedByDescending { it.productCount }
+        }
+    }
+}
+
 
 // ==========================================
 // 5. Addresses

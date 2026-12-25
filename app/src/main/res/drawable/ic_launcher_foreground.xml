@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_smart_solar_fg_1798189199028"
+        android:drawable="@drawable/img_smart_solar_logo_1798193169405"
         android:gravity="center" />
 </layer-list>

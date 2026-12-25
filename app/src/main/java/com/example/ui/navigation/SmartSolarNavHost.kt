@@ -4,10 +4,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Person
@@ -15,16 +16,21 @@ import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.SolarPower
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,8 +39,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.api.CurrencyConfig
 import com.example.data.api.EngineerTaskItem
 import com.example.data.api.ProductItem
+import com.example.data.api.StoreSummary
+import com.example.ui.components.LoginRequiredDialog
 import com.example.ui.screens.CustomerRegisterScreen
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.NotificationsScreen
@@ -53,7 +62,9 @@ import com.example.ui.screens.customer.CustomerOrdersScreen
 import com.example.ui.screens.customer.ProductDetailScreen
 import com.example.ui.screens.customer.ProductsScreen
 import com.example.ui.screens.customer.ServiceOrderScreen
+import com.example.ui.screens.customer.ServicesOverviewScreen
 import com.example.ui.screens.customer.SolarDesignScreen
+import com.example.ui.screens.customer.StoreDetailScreen
 import com.example.ui.screens.customer.StoresScreen
 import com.example.ui.screens.engineer.EngineerDashboardScreen
 import com.example.ui.screens.engineer.EngineerTaskDetailScreen
@@ -70,6 +81,8 @@ import com.example.ui.state.EngineerViewModel
 import com.example.ui.state.MainViewModel
 import com.example.ui.state.SellerViewModel
 import com.example.ui.state.UiState
+import com.example.ui.theme.SolarEmerald
+import com.example.ui.theme.SolarEmeraldContainer
 
 object Routes {
     const val LOGIN = "login"
@@ -79,14 +92,18 @@ object Routes {
     const val NOTIFICATIONS = "notifications"
     const val SUPPORT = "support"
 
-    // Customer
+    // Guest & Customer shared browse routes
     const val CUST_HOME = "cust_home"
     const val CUST_PRODUCTS = "cust_products"
+    const val CUST_STORES = "cust_stores"
+    const val CUST_STORE_DETAIL = "cust_store_detail"
+    const val CUST_PRODUCT_DETAIL = "cust_product_detail"
+    const val GUEST_SERVICES = "guest_services"
+
+    // Authenticated Customer routes
     const val CUST_DESIGN = "cust_design"
     const val CUST_ORDERS = "cust_orders"
     const val CUST_PROFILE = "cust_profile"
-    const val CUST_PRODUCT_DETAIL = "cust_product_detail"
-    const val CUST_STORES = "cust_stores"
     const val CUST_CART = "cust_cart"
     const val CUST_ADDRESSES = "cust_addresses"
     const val CUST_ADD_ADDRESS = "cust_add_address"
@@ -113,6 +130,34 @@ object Routes {
 private data class NavTab(val route: String, val label: String, val icon: ImageVector)
 
 @Composable
+private fun SolarNavigationBar(
+    tabs: List<NavTab>,
+    currentRoute: String,
+    onSelect: (String) -> Unit,
+) {
+    NavigationBar(
+        containerColor = Color.White,
+        tonalElevation = 2.dp,
+    ) {
+        tabs.forEach { tab ->
+            NavigationBarItem(
+                selected = currentRoute == tab.route,
+                onClick = { onSelect(tab.route) },
+                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                label = { Text(tab.label, maxLines = 1) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = SolarEmerald,
+                    selectedTextColor = SolarEmerald,
+                    indicatorColor = SolarEmeraldContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
 fun SmartSolarRoot(
     mainVm: MainViewModel,
     customerVm: CustomerViewModel,
@@ -125,14 +170,17 @@ fun SmartSolarRoot(
     val connectionStatus by mainVm.connectionStatus.collectAsStateWithLifecycle()
     val currentUser by mainVm.currentUser.collectAsStateWithLifecycle()
     val authActionState by mainVm.authActionState.collectAsStateWithLifecycle()
+    val authInitialTab by mainVm.authInitialTab.collectAsStateWithLifecycle()
     val cities by mainVm.cities.collectAsStateWithLifecycle()
     val citiesFallback by mainVm.citiesUsingFallback.collectAsStateWithLifecycle()
-    val notificationsState by mainVm.notificationsState.collectAsStateWithLifecycle()
-    val supportState by mainVm.supportState.collectAsStateWithLifecycle()
     val sessionExpiredMsg by mainVm.sessionExpiredBanner.collectAsStateWithLifecycle()
 
     val platformName = appSettings?.platform?.shortName ?: appSettings?.platform?.nameEn ?: "SMART SOLAR"
     val currencies = mainVm.supportedCurrencies
+
+    // Keep selected product / store in root scope so guests seamlessly keep context after logging in
+    var sharedSelectedProduct by remember { mutableStateOf<ProductItem?>(null) }
+    var sharedSelectedStore by remember { mutableStateOf<StoreSummary?>(null) }
 
     when (startDest) {
         AppStartDestination.SPLASH -> SplashScreen(platformName = platformName)
@@ -141,20 +189,34 @@ fun SmartSolarRoot(
             role = currentUser?.userType,
             statusMessage = (authActionState as? UiState.Success)?.data,
             onRefreshStatus = mainVm::refreshProfile,
-            onLogout = mainVm::logout,
+            onLogout = {
+                customerVm.clearSessionForLogout()
+                mainVm.logout()
+            },
+        )
+        AppStartDestination.GUEST_HOME -> GuestShell(
+            mainVm = mainVm,
+            customerVm = customerVm,
+            currencies = currencies,
+            selectedProduct = sharedSelectedProduct,
+            onSelectProduct = { sharedSelectedProduct = it },
+            selectedStore = sharedSelectedStore,
+            onSelectStore = { sharedSelectedStore = it },
         )
         AppStartDestination.AUTH -> {
             val nav = rememberNavController()
             var partnerInitialRole by remember { mutableStateOf("seller") }
-            NavHost(navController = nav, startDestination = Routes.LOGIN) {
+            val startRoute = if (authInitialTab == "register") Routes.CUSTOMER_REGISTER else Routes.LOGIN
+
+            NavHost(navController = nav, startDestination = startRoute) {
                 composable(Routes.LOGIN) {
                     LoginScreen(
                         serverBaseUrl = serverConfig.baseUrl,
                         sessionExpiredMessage = sessionExpiredMsg,
                         authActionState = authActionState,
-                        onLogin = { e, p ->
+                        onLogin = { e, p, legacyMode ->
                             mainVm.clearSessionExpiredBanner()
-                            mainVm.login(e, p)
+                            mainVm.login(e, p, legacyTextPasswordMode = legacyMode)
                         },
                         onNavigateCustomerRegister = {
                             mainVm.clearAuthActionState()
@@ -169,6 +231,7 @@ fun SmartSolarRoot(
                             mainVm.clearConnectionStatus()
                             nav.navigate(Routes.SERVER_SETTINGS)
                         },
+                        onContinueAsGuest = mainVm::continueAsGuest,
                     )
                 }
                 composable(Routes.CUSTOMER_REGISTER) {
@@ -176,8 +239,13 @@ fun SmartSolarRoot(
                         cities = cities,
                         citiesUsingFallback = citiesFallback,
                         authActionState = authActionState,
+                        onNeedCities = { mainVm.loadCities() },
                         onRegister = mainVm::registerCustomer,
-                        onBack = { nav.popBackStack() },
+                        onBack = {
+                            if (!nav.popBackStack()) {
+                                mainVm.continueAsGuest()
+                            }
+                        },
                     )
                 }
                 composable(Routes.PARTNER_REGISTER) {
@@ -185,6 +253,7 @@ fun SmartSolarRoot(
                         initialRole = partnerInitialRole,
                         cities = cities,
                         authActionState = authActionState,
+                        onNeedCities = { mainVm.loadCities() },
                         onSubmitPartner = mainVm::registerPartner,
                         onBack = { nav.popBackStack() },
                     )
@@ -195,6 +264,7 @@ fun SmartSolarRoot(
                         connectionStatus = connectionStatus,
                         onTestConnection = mainVm::testConnection,
                         onSaveConfig = mainVm::saveServerConfig,
+                        onReplayOnboarding = mainVm::replayOnboarding,
                         onBack = { nav.popBackStack() },
                     )
                 }
@@ -204,14 +274,20 @@ fun SmartSolarRoot(
             mainVm = mainVm,
             customerVm = customerVm,
             currencies = currencies,
+            selectedProduct = sharedSelectedProduct,
+            onSelectProduct = { sharedSelectedProduct = it },
+            selectedStore = sharedSelectedStore,
+            onSelectStore = { sharedSelectedStore = it },
         )
         AppStartDestination.SELLER_HOME -> SellerShell(
             mainVm = mainVm,
+            customerVm = customerVm,
             sellerVm = sellerVm,
             currencies = currencies,
         )
         AppStartDestination.ENGINEER_HOME -> EngineerShell(
             mainVm = mainVm,
+            customerVm = customerVm,
             engineerVm = engineerVm,
             currencies = currencies,
         )
@@ -219,10 +295,217 @@ fun SmartSolarRoot(
 }
 
 @Composable
+private fun GuestShell(
+    mainVm: MainViewModel,
+    customerVm: CustomerViewModel,
+    currencies: List<CurrencyConfig>,
+    selectedProduct: ProductItem?,
+    onSelectProduct: (ProductItem?) -> Unit,
+    selectedStore: StoreSummary?,
+    onSelectStore: (StoreSummary?) -> Unit,
+) {
+    val nav = rememberNavController()
+    val backStack by nav.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route ?: Routes.CUST_HOME
+
+    val categories by customerVm.categoriesState.collectAsStateWithLifecycle()
+    val products by customerVm.productsState.collectAsStateWithLifecycle()
+    val stores by customerVm.storesState.collectAsStateWithLifecycle()
+    val selectedCatId by customerVm.selectedCategoryId.collectAsStateWithLifecycle()
+    val selectedCurr by customerVm.selectedCurrencyFilter.collectAsStateWithLifecycle()
+    val searchQuery by customerVm.searchQuery.collectAsStateWithLifecycle()
+
+    var showLoginDialog by remember { mutableStateOf(false) }
+
+    // Lazy load public catalog ONLY when entering Guest Home (never during Splash/Onboarding)
+    LaunchedEffect(Unit) {
+        customerVm.ensurePublicCatalogLoaded()
+        customerVm.ensureStoresLoaded()
+    }
+
+    val openLoginDialog = { showLoginDialog = true }
+
+    if (showLoginDialog) {
+        LoginRequiredDialog(
+            onLogin = {
+                showLoginDialog = false
+                mainVm.openAuth(initialTab = "login", returnRoute = currentRoute)
+            },
+            onRegister = {
+                showLoginDialog = false
+                mainVm.openAuth(initialTab = "register", returnRoute = currentRoute)
+            },
+            onDismiss = { showLoginDialog = false },
+        )
+    }
+
+    val tabs = remember {
+        listOf(
+            NavTab(Routes.CUST_HOME, "الرئيسية", Icons.Filled.Home),
+            NavTab(Routes.CUST_PRODUCTS, "المنتجات", Icons.Filled.Inventory2),
+            NavTab(Routes.CUST_STORES, "المتاجر", Icons.Filled.Storefront),
+            NavTab(Routes.GUEST_SERVICES, "الخدمات", Icons.Filled.Build),
+            NavTab("guest_account", "حسابي", Icons.Filled.Person),
+        )
+    }
+    val showBottomBar = tabs.any { it.route == currentRoute }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (showBottomBar) {
+                SolarNavigationBar(
+                    tabs = tabs,
+                    currentRoute = currentRoute,
+                    onSelect = { route ->
+                        if (route == "guest_account") {
+                            mainVm.openAuth(initialTab = "login", returnRoute = currentRoute)
+                        } else {
+                            nav.navigateSingleTop(route)
+                        }
+                    },
+                )
+            }
+        },
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding)) {
+            NavHost(navController = nav, startDestination = Routes.CUST_HOME) {
+                composable(Routes.CUST_HOME) {
+                    CustomerHomeScreen(
+                        user = null,
+                        isGuest = true,
+                        categoriesState = categories,
+                        productsState = products,
+                        storesState = stores,
+                        currencies = currencies,
+                        cartCount = 0,
+                        resolveAssetUrl = mainVm.repository::resolveAssetUrl,
+                        onSearch = { q ->
+                            customerVm.loadProducts(null, selectedCurr, q)
+                            nav.navigateSingleTop(Routes.CUST_PRODUCTS)
+                        },
+                        onOpenNotifications = openLoginDialog,
+                        onOpenCart = openLoginDialog,
+                        onOpenSolarDesign = openLoginDialog,
+                        onOpenProducts = { catId ->
+                            customerVm.loadProducts(catId, selectedCurr, "")
+                            nav.navigateSingleTop(Routes.CUST_PRODUCTS)
+                        },
+                        onOpenStores = { nav.navigateSingleTop(Routes.CUST_STORES) },
+                        onOpenStore = { store ->
+                            onSelectStore(store)
+                            nav.navigate(Routes.CUST_STORE_DETAIL)
+                        },
+                        onOpenStoreForProduct = { p ->
+                            customerVm.findStoreForProduct(p)?.let { store ->
+                                onSelectStore(store)
+                                nav.navigate(Routes.CUST_STORE_DETAIL)
+                            }
+                        },
+                        onOpenInstallation = openLoginDialog,
+                        onOpenMaintenance = openLoginDialog,
+                        onOpenOrders = openLoginDialog,
+                        onOpenAddresses = openLoginDialog,
+                        onSelectProduct = { p ->
+                            onSelectProduct(p)
+                            nav.navigate(Routes.CUST_PRODUCT_DETAIL)
+                        },
+                        onLoginClick = { mainVm.openAuth("login", Routes.CUST_HOME) },
+                        onRegisterClick = { mainVm.openAuth("register", Routes.CUST_HOME) },
+                        onRetry = {
+                            customerVm.ensurePublicCatalogLoaded(forceRefresh = true)
+                            customerVm.ensureStoresLoaded(forceRefresh = true)
+                        },
+                    )
+                }
+                composable(Routes.CUST_PRODUCTS) {
+                    ProductsScreen(
+                        categoriesState = categories,
+                        productsState = products,
+                        selectedCategoryId = selectedCatId,
+                        selectedCurrency = selectedCurr,
+                        searchQuery = searchQuery,
+                        currencies = currencies,
+                        cartCount = 0,
+                        isGuest = true,
+                        resolveAssetUrl = mainVm.repository::resolveAssetUrl,
+                        onFilter = { cat, curr, q, force -> customerVm.loadProducts(cat, curr, q, force) },
+                        onSelectProduct = { p ->
+                            onSelectProduct(p)
+                            nav.navigate(Routes.CUST_PRODUCT_DETAIL)
+                        },
+                        onOpenStoreForProduct = { p ->
+                            customerVm.findStoreForProduct(p)?.let { store ->
+                                onSelectStore(store)
+                                nav.navigate(Routes.CUST_STORE_DETAIL)
+                            }
+                        },
+                        onOpenCart = openLoginDialog,
+                        onLoginClick = { mainVm.openAuth("login", Routes.CUST_PRODUCTS) },
+                    )
+                }
+                composable(Routes.CUST_PRODUCT_DETAIL) {
+                    selectedProduct?.let { p ->
+                        ProductDetailScreen(
+                            product = p,
+                            currencies = currencies,
+                            isGuest = true,
+                            resolveAssetUrl = mainVm.repository::resolveAssetUrl,
+                            onAddToCart = { _, _ -> openLoginDialog() },
+                            onOpenStore = { prod ->
+                                customerVm.findStoreForProduct(prod)?.let { store ->
+                                    onSelectStore(store)
+                                    nav.navigate(Routes.CUST_STORE_DETAIL)
+                                }
+                            },
+                            onBack = { nav.popBackStack() },
+                        )
+                    }
+                }
+                composable(Routes.CUST_STORES) {
+                    StoresScreen(
+                        storesState = stores,
+                        isGuest = true,
+                        resolveAssetUrl = mainVm.repository::resolveAssetUrl,
+                        onSelectStore = { store ->
+                            onSelectStore(store)
+                            nav.navigate(Routes.CUST_STORE_DETAIL)
+                        },
+                        onRetry = { customerVm.ensureStoresLoaded(forceRefresh = true) },
+                        onLoginClick = { mainVm.openAuth("login", Routes.CUST_STORES) },
+                    )
+                }
+                composable(Routes.CUST_STORE_DETAIL) {
+                    selectedStore?.let { store ->
+                        StoreDetailScreen(
+                            store = store,
+                            currencies = currencies,
+                            resolveAssetUrl = mainVm.repository::resolveAssetUrl,
+                            onSelectProduct = { p ->
+                                onSelectProduct(p)
+                                nav.navigate(Routes.CUST_PRODUCT_DETAIL)
+                            },
+                            onBack = { nav.popBackStack() },
+                        )
+                    }
+                }
+                composable(Routes.GUEST_SERVICES) {
+                    ServicesOverviewScreen(onRequireLogin = openLoginDialog)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun CustomerShell(
     mainVm: MainViewModel,
     customerVm: CustomerViewModel,
-    currencies: List<com.example.data.api.CurrencyConfig>,
+    currencies: List<CurrencyConfig>,
+    selectedProduct: ProductItem?,
+    onSelectProduct: (ProductItem?) -> Unit,
+    selectedStore: StoreSummary?,
+    onSelectStore: (StoreSummary?) -> Unit,
 ) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -237,6 +520,7 @@ private fun CustomerShell(
 
     val categories by customerVm.categoriesState.collectAsStateWithLifecycle()
     val products by customerVm.productsState.collectAsStateWithLifecycle()
+    val stores by customerVm.storesState.collectAsStateWithLifecycle()
     val selectedCatId by customerVm.selectedCategoryId.collectAsStateWithLifecycle()
     val selectedCurr by customerVm.selectedCurrencyFilter.collectAsStateWithLifecycle()
     val searchQuery by customerVm.searchQuery.collectAsStateWithLifecycle()
@@ -250,18 +534,26 @@ private fun CustomerShell(
     val designResult by customerVm.designResultState.collectAsStateWithLifecycle()
     val savedDesigns by customerVm.sessionSolarDesigns.collectAsStateWithLifecycle()
 
-    var selectedProduct by remember { mutableStateOf<ProductItem?>(null) }
     var installDesignId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(Unit) {
         customerVm.loadHomeData()
+        // Restore guest's previous screen if returning from Login/Register
+        val returnRoute = mainVm.consumePendingReturnRoute()
+        when (returnRoute) {
+            Routes.CUST_PRODUCTS -> nav.navigateSingleTop(Routes.CUST_PRODUCTS)
+            Routes.CUST_STORES -> nav.navigateSingleTop(Routes.CUST_STORES)
+            Routes.CUST_PRODUCT_DETAIL -> if (selectedProduct != null) nav.navigate(Routes.CUST_PRODUCT_DETAIL)
+            Routes.CUST_STORE_DETAIL -> if (selectedStore != null) nav.navigate(Routes.CUST_STORE_DETAIL)
+            Routes.GUEST_SERVICES -> nav.navigateSingleTop(Routes.CUST_DESIGN)
+        }
     }
 
     val tabs = remember {
         listOf(
             NavTab(Routes.CUST_HOME, "الرئيسية", Icons.Filled.Home),
-            NavTab(Routes.CUST_PRODUCTS, "المنتجات", Icons.Filled.Storefront),
-            NavTab(Routes.CUST_DESIGN, "التصميم", Icons.Filled.SolarPower),
+            NavTab(Routes.CUST_PRODUCTS, "المنتجات", Icons.Filled.Inventory2),
+            NavTab(Routes.CUST_STORES, "المتاجر", Icons.Filled.Storefront),
             NavTab(Routes.CUST_ORDERS, "طلباتي", Icons.Filled.ReceiptLong),
             NavTab(Routes.CUST_PROFILE, "حسابي", Icons.Filled.Person),
         )
@@ -269,28 +561,26 @@ private fun CustomerShell(
     val showBottomBar = tabs.any { it.route == currentRoute }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
-                    tabs.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentRoute == tab.route,
-                            onClick = { nav.navigateSingleTop(tab.route) },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label, maxLines = 1) },
-                        )
-                    }
-                }
+                SolarNavigationBar(
+                    tabs = tabs,
+                    currentRoute = currentRoute,
+                    onSelect = { nav.navigateSingleTop(it) },
+                )
             }
-        }
+        },
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
             NavHost(navController = nav, startDestination = Routes.CUST_HOME) {
                 composable(Routes.CUST_HOME) {
                     CustomerHomeScreen(
                         user = user,
+                        isGuest = false,
                         categoriesState = categories,
                         productsState = products,
+                        storesState = stores,
                         currencies = currencies,
                         cartCount = cart.sumOf { it.quantity },
                         resolveAssetUrl = mainVm.repository::resolveAssetUrl,
@@ -300,12 +590,22 @@ private fun CustomerShell(
                         },
                         onOpenNotifications = { nav.navigate(Routes.NOTIFICATIONS) },
                         onOpenCart = { nav.navigate(Routes.CUST_CART) },
-                        onOpenSolarDesign = { nav.navigateSingleTop(Routes.CUST_DESIGN) },
+                        onOpenSolarDesign = { nav.navigate(Routes.CUST_DESIGN) },
                         onOpenProducts = { catId ->
                             customerVm.loadProducts(catId, selectedCurr, "")
                             nav.navigateSingleTop(Routes.CUST_PRODUCTS)
                         },
-                        onOpenStores = { nav.navigate(Routes.CUST_STORES) },
+                        onOpenStores = { nav.navigateSingleTop(Routes.CUST_STORES) },
+                        onOpenStore = { store ->
+                            onSelectStore(store)
+                            nav.navigate(Routes.CUST_STORE_DETAIL)
+                        },
+                        onOpenStoreForProduct = { p ->
+                            customerVm.findStoreForProduct(p)?.let { store ->
+                                onSelectStore(store)
+                                nav.navigate(Routes.CUST_STORE_DETAIL)
+                            }
+                        },
                         onOpenInstallation = {
                             installDesignId = null
                             customerVm.clearOrderActionState()
@@ -318,10 +618,12 @@ private fun CustomerShell(
                         onOpenOrders = { nav.navigateSingleTop(Routes.CUST_ORDERS) },
                         onOpenAddresses = { nav.navigate(Routes.CUST_ADDRESSES) },
                         onSelectProduct = { p ->
-                            selectedProduct = p
+                            onSelectProduct(p)
                             nav.navigate(Routes.CUST_PRODUCT_DETAIL)
                         },
-                        onRetry = customerVm::loadHomeData,
+                        onLoginClick = {},
+                        onRegisterClick = {},
+                        onRetry = { customerVm.loadHomeData(forceRefresh = true) },
                     )
                 }
                 composable(Routes.CUST_PRODUCTS) {
@@ -333,11 +635,18 @@ private fun CustomerShell(
                         searchQuery = searchQuery,
                         currencies = currencies,
                         cartCount = cart.sumOf { it.quantity },
+                        isGuest = false,
                         resolveAssetUrl = mainVm.repository::resolveAssetUrl,
-                        onFilter = customerVm::loadProducts,
+                        onFilter = { cat, curr, q, force -> customerVm.loadProducts(cat, curr, q, force) },
                         onSelectProduct = { p ->
-                            selectedProduct = p
+                            onSelectProduct(p)
                             nav.navigate(Routes.CUST_PRODUCT_DETAIL)
+                        },
+                        onOpenStoreForProduct = { p ->
+                            customerVm.findStoreForProduct(p)?.let { store ->
+                                onSelectStore(store)
+                                nav.navigate(Routes.CUST_STORE_DETAIL)
+                            }
                         },
                         onOpenCart = { nav.navigate(Routes.CUST_CART) },
                     )
@@ -347,10 +656,17 @@ private fun CustomerShell(
                         ProductDetailScreen(
                             product = p,
                             currencies = currencies,
+                            isGuest = false,
                             resolveAssetUrl = mainVm.repository::resolveAssetUrl,
                             onAddToCart = { prod, qty ->
                                 customerVm.addToCart(prod, qty)
                                 nav.navigate(Routes.CUST_CART)
+                            },
+                            onOpenStore = { prod ->
+                                customerVm.findStoreForProduct(prod)?.let { store ->
+                                    onSelectStore(store)
+                                    nav.navigate(Routes.CUST_STORE_DETAIL)
+                                }
                             },
                             onBack = { nav.popBackStack() },
                         )
@@ -358,10 +674,29 @@ private fun CustomerShell(
                 }
                 composable(Routes.CUST_STORES) {
                     StoresScreen(
-                        productsState = products,
-                        onOpenProducts = { nav.navigateSingleTop(Routes.CUST_PRODUCTS) },
-                        onBack = { nav.popBackStack() },
+                        storesState = stores,
+                        isGuest = false,
+                        resolveAssetUrl = mainVm.repository::resolveAssetUrl,
+                        onSelectStore = { store ->
+                            onSelectStore(store)
+                            nav.navigate(Routes.CUST_STORE_DETAIL)
+                        },
+                        onRetry = { customerVm.ensureStoresLoaded(forceRefresh = true) },
                     )
+                }
+                composable(Routes.CUST_STORE_DETAIL) {
+                    selectedStore?.let { store ->
+                        StoreDetailScreen(
+                            store = store,
+                            currencies = currencies,
+                            resolveAssetUrl = mainVm.repository::resolveAssetUrl,
+                            onSelectProduct = { p ->
+                                onSelectProduct(p)
+                                nav.navigate(Routes.CUST_PRODUCT_DETAIL)
+                            },
+                            onBack = { nav.popBackStack() },
+                        )
+                    }
                 }
                 composable(Routes.CUST_CART) {
                     CartScreen(
@@ -388,6 +723,7 @@ private fun CustomerShell(
                     )
                 }
                 composable(Routes.CUST_ADD_ADDRESS) {
+                    LaunchedEffect(Unit) { mainVm.loadCities() }
                     AddAddressScreen(
                         cities = cities,
                         actionState = addressAction,
@@ -457,14 +793,25 @@ private fun CustomerShell(
                         onOpenServerSettings = { nav.navigate(Routes.SERVER_SETTINGS) },
                         onOpenSupport = { mainVm.clearSupportState(); nav.navigate(Routes.SUPPORT) },
                         onOpenNotifications = { nav.navigate(Routes.NOTIFICATIONS) },
-                        onLogout = mainVm::logout,
+                        onLogout = {
+                            customerVm.clearSessionForLogout()
+                            mainVm.logout()
+                        },
+                        onReplayOnboarding = mainVm::replayOnboarding,
                         extraActions = {
-                            androidx.compose.material3.OutlinedButton(
+                            OutlinedButton(
                                 onClick = { nav.navigate(Routes.CUST_ADDRESSES) },
                                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(14.dp),
                             ) {
                                 Text("عناويني ومواقع GPS")
+                            }
+                            OutlinedButton(
+                                onClick = { nav.navigate(Routes.CUST_DESIGN) },
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Text("التصميم والحساب الشمسي")
                             }
                         },
                     )
@@ -476,7 +823,14 @@ private fun CustomerShell(
                     SupportScreen(support, mainVm::submitSupportTicket, mainVm::clearSupportState) { nav.popBackStack() }
                 }
                 composable(Routes.SERVER_SETTINGS) {
-                    ServerSettingsScreen(serverConfig, connStatus, mainVm::testConnection, mainVm::saveServerConfig) { nav.popBackStack() }
+                    ServerSettingsScreen(
+                        currentConfig = serverConfig,
+                        connectionStatus = connStatus,
+                        onTestConnection = mainVm::testConnection,
+                        onSaveConfig = mainVm::saveServerConfig,
+                        onReplayOnboarding = mainVm::replayOnboarding,
+                        onBack = { nav.popBackStack() },
+                    )
                 }
             }
         }
@@ -486,8 +840,9 @@ private fun CustomerShell(
 @Composable
 private fun SellerShell(
     mainVm: MainViewModel,
+    customerVm: CustomerViewModel,
     sellerVm: SellerViewModel,
-    currencies: List<com.example.data.api.CurrencyConfig>,
+    currencies: List<CurrencyConfig>,
 ) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -517,20 +872,16 @@ private fun SellerShell(
     val showBottomBar = tabs.any { it.route == currentRoute }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
-                    tabs.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentRoute == tab.route,
-                            onClick = { nav.navigateSingleTop(tab.route) },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label, maxLines = 1) },
-                        )
-                    }
-                }
+                SolarNavigationBar(
+                    tabs = tabs,
+                    currentRoute = currentRoute,
+                    onSelect = { nav.navigateSingleTop(it) },
+                )
             }
-        }
+        },
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
             NavHost(navController = nav, startDestination = Routes.SELLER_HOME) {
@@ -599,12 +950,16 @@ private fun SellerShell(
                         onOpenServerSettings = { nav.navigate(Routes.SERVER_SETTINGS) },
                         onOpenSupport = { mainVm.clearSupportState(); nav.navigate(Routes.SUPPORT) },
                         onOpenNotifications = { nav.navigate(Routes.NOTIFICATIONS) },
-                        onLogout = mainVm::logout,
+                        onLogout = {
+                            customerVm.clearSessionForLogout()
+                            mainVm.logout()
+                        },
+                        onReplayOnboarding = mainVm::replayOnboarding,
                         extraActions = {
-                            androidx.compose.material3.OutlinedButton(
+                            OutlinedButton(
                                 onClick = { sellerVm.clearActionState(); nav.navigate(Routes.SELLER_STORE_PROFILE) },
                                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(14.dp),
                             ) {
                                 Text("استكمال / تحديث بيانات المتجر")
                             }
@@ -613,7 +968,16 @@ private fun SellerShell(
                 }
                 composable(Routes.NOTIFICATIONS) { NotificationsScreen(notifications, mainVm::loadNotifications) { nav.popBackStack() } }
                 composable(Routes.SUPPORT) { SupportScreen(support, mainVm::submitSupportTicket, mainVm::clearSupportState) { nav.popBackStack() } }
-                composable(Routes.SERVER_SETTINGS) { ServerSettingsScreen(serverConfig, connStatus, mainVm::testConnection, mainVm::saveServerConfig) { nav.popBackStack() } }
+                composable(Routes.SERVER_SETTINGS) {
+                    ServerSettingsScreen(
+                        currentConfig = serverConfig,
+                        connectionStatus = connStatus,
+                        onTestConnection = mainVm::testConnection,
+                        onSaveConfig = mainVm::saveServerConfig,
+                        onReplayOnboarding = mainVm::replayOnboarding,
+                        onBack = { nav.popBackStack() },
+                    )
+                }
             }
         }
     }
@@ -622,8 +986,9 @@ private fun SellerShell(
 @Composable
 private fun EngineerShell(
     mainVm: MainViewModel,
+    customerVm: CustomerViewModel,
     engineerVm: EngineerViewModel,
-    currencies: List<com.example.data.api.CurrencyConfig>,
+    currencies: List<CurrencyConfig>,
 ) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -653,20 +1018,16 @@ private fun EngineerShell(
     val showBottomBar = tabs.any { it.route == currentRoute }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
-                    tabs.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentRoute == tab.route,
-                            onClick = { nav.navigateSingleTop(tab.route) },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label, maxLines = 1) },
-                        )
-                    }
-                }
+                SolarNavigationBar(
+                    tabs = tabs,
+                    currentRoute = currentRoute,
+                    onSelect = { nav.navigateSingleTop(it) },
+                )
             }
-        }
+        },
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
             NavHost(navController = nav, startDestination = Routes.ENG_HOME) {
@@ -697,7 +1058,6 @@ private fun EngineerShell(
                     )
                 }
                 composable(Routes.ENG_TASK_DETAIL) {
-                    // Always prefer refreshed copy from tasks list
                     val freshTask = (tasks as? UiState.Success)?.data?.firstOrNull { it.id == selectedTask?.id } ?: selectedTask
                     freshTask?.let { t ->
                         EngineerTaskDetailScreen(
@@ -722,12 +1082,25 @@ private fun EngineerShell(
                         onOpenServerSettings = { nav.navigate(Routes.SERVER_SETTINGS) },
                         onOpenSupport = { mainVm.clearSupportState(); nav.navigate(Routes.SUPPORT) },
                         onOpenNotifications = { nav.navigate(Routes.NOTIFICATIONS) },
-                        onLogout = mainVm::logout,
+                        onLogout = {
+                            customerVm.clearSessionForLogout()
+                            mainVm.logout()
+                        },
+                        onReplayOnboarding = mainVm::replayOnboarding,
                     )
                 }
                 composable(Routes.NOTIFICATIONS) { NotificationsScreen(notifications, mainVm::loadNotifications) { nav.popBackStack() } }
                 composable(Routes.SUPPORT) { SupportScreen(support, mainVm::submitSupportTicket, mainVm::clearSupportState) { nav.popBackStack() } }
-                composable(Routes.SERVER_SETTINGS) { ServerSettingsScreen(serverConfig, connStatus, mainVm::testConnection, mainVm::saveServerConfig) { nav.popBackStack() } }
+                composable(Routes.SERVER_SETTINGS) {
+                    ServerSettingsScreen(
+                        currentConfig = serverConfig,
+                        connectionStatus = connStatus,
+                        onTestConnection = mainVm::testConnection,
+                        onSaveConfig = mainVm::saveServerConfig,
+                        onReplayOnboarding = mainVm::replayOnboarding,
+                        onBack = { nav.popBackStack() },
+                    )
+                }
             }
         }
     }
