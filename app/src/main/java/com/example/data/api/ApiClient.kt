@@ -276,6 +276,16 @@ class ApiClient(
                     path = "meta/yemen-cities",
                     fullUrl = config.resolveEndpointUrl("meta/yemen-cities"),
                     validateJson = true,
+                    onJsonBody = { bodyText ->
+                        val adapter = smartSolarMoshi.adapter<ApiEnvelope<YemenCitiesData>>(
+                            com.squareup.moshi.Types.newParameterizedType(
+                                ApiEnvelope::class.java,
+                                YemenCitiesData::class.java,
+                            )
+                        )
+                        val parsed = adapter.fromJson(bodyText)
+                        parsed != null && parsed.isRequestSuccessful && parsed.data != null
+                    },
                 )
             )
 

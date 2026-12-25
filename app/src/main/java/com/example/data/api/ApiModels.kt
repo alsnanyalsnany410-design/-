@@ -9,6 +9,7 @@ import com.squareup.moshi.JsonClass
  */
 @JsonClass(generateAdapter = true)
 data class ApiEnvelope<T>(
+    @Json(name = "ok") val ok: Boolean? = null,
     @Json(name = "success") val success: Boolean? = null,
     @Json(name = "status") val status: String? = null,
     @Json(name = "message") val message: String? = null,
@@ -16,6 +17,9 @@ data class ApiEnvelope<T>(
     @Json(name = "error") val error: String? = null,
     @Json(name = "data") val data: T? = null,
 ) {
+    val isRequestSuccessful: Boolean
+        get() = ok != false && success != false
+
     fun displayMessage(): String? = messageAr?.takeIf { it.isNotBlank() }
         ?: message?.takeIf { it.isNotBlank() }
         ?: error?.takeIf { it.isNotBlank() }
@@ -92,13 +96,33 @@ data class CurrencyConfig(
 // 2. Meta (/meta/yemen-cities)
 // ==========================================
 @JsonClass(generateAdapter = true)
+data class YemenCitiesData(
+    @Json(name = "cities") val cities: List<CityItem> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
 data class CityItem(
-    @Json(name = "id") val id: Long? = null,
-    @Json(name = "name_ar") val nameAr: String? = null,
-    @Json(name = "name") val name: String? = null,
+    @Json(name = "city_name") val cityName: String? = null,
     @Json(name = "governorate") val governorate: String? = null,
 ) {
-    val displayName: String get() = nameAr ?: name ?: governorate ?: ""
+    val displayName: String
+        get() = cityName?.trim()?.takeIf { it.isNotBlank() }
+            ?: governorate?.trim()?.takeIf { it.isNotBlank() }
+            ?: ""
+
+    val governorateDisplay: String
+        get() = governorate?.trim().orEmpty()
+
+    val fullLabel: String
+        get() {
+            val city = cityName?.trim().orEmpty()
+            val gov = governorate?.trim().orEmpty()
+            return when {
+                city.isNotEmpty() && gov.isNotEmpty() && city != gov -> "$city — $gov"
+                city.isNotEmpty() -> city
+                else -> gov
+            }
+        }
 }
 
 // ==========================================

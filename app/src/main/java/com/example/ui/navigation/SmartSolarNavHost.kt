@@ -174,7 +174,9 @@ fun SmartSolarRoot(
     val authActionState by mainVm.authActionState.collectAsStateWithLifecycle()
     val authInitialTab by mainVm.authInitialTab.collectAsStateWithLifecycle()
     val cities by mainVm.cities.collectAsStateWithLifecycle()
+    val citiesLoading by mainVm.citiesLoading.collectAsStateWithLifecycle()
     val citiesFallback by mainVm.citiesUsingFallback.collectAsStateWithLifecycle()
+    val citiesErrorMsg by mainVm.citiesErrorMessage.collectAsStateWithLifecycle()
     val sessionExpiredMsg by mainVm.sessionExpiredBanner.collectAsStateWithLifecycle()
 
     val platformName = appSettings?.platform?.shortName ?: appSettings?.platform?.nameEn ?: "SMART SOLAR"
@@ -216,9 +218,9 @@ fun SmartSolarRoot(
                         serverBaseUrl = serverConfig.baseUrl,
                         sessionExpiredMessage = sessionExpiredMsg,
                         authActionState = authActionState,
-                        onLogin = { e, p, legacyMode ->
+                        onLogin = { e, p ->
                             mainVm.clearSessionExpiredBanner()
-                            mainVm.login(e, p, legacyTextPasswordMode = legacyMode)
+                            mainVm.login(e, p)
                         },
                         onNavigateCustomerRegister = {
                             mainVm.clearAuthActionState()
@@ -239,9 +241,12 @@ fun SmartSolarRoot(
                 composable(Routes.CUSTOMER_REGISTER) {
                     CustomerRegisterScreen(
                         cities = cities,
+                        citiesLoading = citiesLoading,
                         citiesUsingFallback = citiesFallback,
+                        citiesErrorMessage = citiesErrorMsg,
                         authActionState = authActionState,
                         onNeedCities = { mainVm.loadCities() },
+                        onRetryCities = { mainVm.loadCities(force = true) },
                         onRegister = mainVm::registerCustomer,
                         onBack = {
                             if (!nav.popBackStack()) {
@@ -254,8 +259,12 @@ fun SmartSolarRoot(
                     PartnerRegisterScreen(
                         initialRole = partnerInitialRole,
                         cities = cities,
+                        citiesLoading = citiesLoading,
+                        citiesUsingFallback = citiesFallback,
+                        citiesErrorMessage = citiesErrorMsg,
                         authActionState = authActionState,
                         onNeedCities = { mainVm.loadCities() },
+                        onRetryCities = { mainVm.loadCities(force = true) },
                         onSubmitPartner = mainVm::registerPartner,
                         onBack = { nav.popBackStack() },
                     )

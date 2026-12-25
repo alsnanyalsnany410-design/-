@@ -117,4 +117,25 @@ object SolarFormatters {
         "صنعاء", "عدن", "تعز", "الحديدة", "إب", "المكلا", "ذمار", "عمران",
         "صعدة", "حجة", "البيضاء", "مأرب", "شبوة", "الضالع", "لحج", "أبين", "المهرة", "سقطرى",
     )
+
+    val fallbackYemenCityItems = listOf(
+        com.example.data.api.CityItem(cityName = "صنعاء", governorate = "أمانة العاصمة"),
+        com.example.data.api.CityItem(cityName = "عدن", governorate = "عدن"),
+        com.example.data.api.CityItem(cityName = "تعز", governorate = "تعز"),
+        com.example.data.api.CityItem(cityName = "الحديدة", governorate = "الحديدة"),
+        com.example.data.api.CityItem(cityName = "إب", governorate = "إب"),
+        com.example.data.api.CityItem(cityName = "المكلا", governorate = "حضرموت"),
+        com.example.data.api.CityItem(cityName = "ذمار", governorate = "ذمار"),
+        com.example.data.api.CityItem(cityName = "عمران", governorate = "عمران"),
+        com.example.data.api.CityItem(cityName = "صعدة", governorate = "صعدة"),
+        com.example.data.api.CityItem(cityName = "حجة", governorate = "حجة"),
+        com.example.data.api.CityItem(cityName = "البيضاء", governorate = "البيضاء"),
+        com.example.data.api.CityItem(cityName = "مأرب", governorate = "مأرب"),
+        com.example.data.api.CityItem(cityName = "شبوة", governorate = "شبوة"),
+        com.example.data.api.CityItem(cityName = "الضالع", governorate = "الضالع"),
+        com.example.data.api.CityItem(cityName = "لحج", governorate = "لحج"),
+        com.example.data.api.CityItem(cityName = "أبين", governorate = "أبين"),
+        com.example.data.api.CityItem(cityName = "الغيدة", governorate = "المهرة"),
+        com.example.data.api.CityItem(cityName = "حديبو", governorate = "سقطرى"),
+    )
 }

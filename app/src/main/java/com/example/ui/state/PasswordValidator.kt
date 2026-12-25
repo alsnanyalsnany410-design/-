@@ -1,30 +1,43 @@
 package com.example.ui.state
 
 /**
- * Validates and sanitizes the new 6-digit numeric password requirement for SMART SOLAR.
- * Never logs or stores passwords.
+ * Validates passwords for SMART SOLAR registration and login.
+ * Registration requires at least 8 characters (digits, English letters, and symbols allowed).
+ * Login accepts any non-empty password so legacy accounts continue working.
+ * Never logs, trims, mutates, or stores passwords.
  */
 object PasswordValidator {
-    const val REQUIRED_LENGTH = 6
-    private val SIX_DIGITS_REGEX = Regex("^[0-9]{6}$")
+    const val MIN_REGISTRATION_LENGTH = 8
 
     /**
-     * Keeps only ASCII digits 0..9 and caps the length at 6 characters.
-     */
-    fun sanitizePinInput(raw: String): String =
-        raw.filter { it in '0'..'9' }.take(REQUIRED_LENGTH)
-
-    /**
+     * Validates a password for registration (minimum 8 characters).
+     * Allows digits, English letters, symbols, and any characters without modifying input.
      * Returns null when valid, or a clear Arabic validation message otherwise.
      */
-    fun validateSixDigitPin(pin: String): String? = when {
-        pin.isEmpty() -> "يرجى إدخال كلمة المرور المكونة من 6 أرقام."
-        pin.any { it !in '0'..'9' } -> "كلمة المرور يجب أن تحتوي على أرقام فقط من 0 إلى 9 (بدون حروف أو رموز)."
-        pin.length < REQUIRED_LENGTH -> "كلمة المرور يجب أن تتكون من 6 أرقام بالضبط (تم إدخال ${pin.length})."
-        pin.length > REQUIRED_LENGTH -> "كلمة المرور يجب ألا تزيد عن 6 أرقام."
-        !SIX_DIGITS_REGEX.matches(pin) -> "كلمة المرور غير صالحة. أدخل 6 أرقام فقط مثل: 123456."
+    fun validateRegistrationPassword(password: String): String? = when {
+        password.isEmpty() -> "يرجى إدخال كلمة المرور."
+        password.isBlank() -> "كلمة المرور يجب ألا تكون مسافات فقط."
+        password.length < MIN_REGISTRATION_LENGTH ->
+            "كلمة المرور يجب ألا تقل عن 8 أحرف (تم إدخال ${password.length})."
         else -> null
     }
 
-    fun isValidSixDigitPin(pin: String): Boolean = SIX_DIGITS_REGEX.matches(pin)
+    /**
+     * Ensures password confirmation matches the entered password exactly.
+     */
+    fun validatePasswordConfirmation(password: String, confirmPassword: String): String? = when {
+        confirmPassword.isEmpty() -> "يرجى تأكيد كلمة المرور."
+        password != confirmPassword -> "كلمتا المرور غير متطابقتين."
+        else -> null
+    }
+
+    /**
+     * Validates a login password WITHOUT enforcing the 8-character registration minimum,
+     * so legacy accounts with shorter passwords continue working as accepted by PHP.
+     */
+    fun validateLoginPassword(password: String): String? =
+        if (password.isBlank()) "يرجى إدخال كلمة المرور." else null
+
+    fun isValidRegistrationPassword(password: String): Boolean =
+        password.isNotBlank() && password.length >= MIN_REGISTRATION_LENGTH
 }

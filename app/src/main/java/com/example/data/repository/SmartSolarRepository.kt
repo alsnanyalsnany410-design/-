@@ -35,7 +35,11 @@ import com.example.data.api.SupportTicketRequest
 import com.example.data.api.SupportTicketResult
 import com.example.data.api.UpdateAvailabilityRequest
 import com.example.data.api.UpdateSellerOrderStatusRequest
+import com.example.data.api.ConnectionErrorType
 import com.example.data.api.UserProfile
+import com.example.data.api.classifyNetworkException
+import com.example.data.api.extractErrorMessage
+import com.example.data.api.mapHttpErrorMessage
 import com.example.data.api.safeApiCall
 import com.example.data.api.smartSolarMoshi
 import com.example.data.preferences.AppPreferences
@@ -152,8 +156,57 @@ class SmartSolarRepository(
     // ==========================
     // Meta
     // ==========================
-    suspend fun fetchYemenCities(): ApiResult<List<CityItem>> =
-        safeApiCall { api.getYemenCities() }
+    suspend fun fetchYemenCities(): ApiResult<List<CityItem>> {
+        return try {
+            val response = api.getYemenCities()
+            val code = response.code()
+            val attemptedUrl = response.raw().request.url.toString()
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body == null) {
+                    return ApiResult.Error(
+                        message = "استجابة قائمة المدن فارغة من الخادم.",
+                        code = code,
+                        errorType = ConnectionErrorType.JSON_PARSE_ERROR,
+                        technicalDetails = "HTTP $code | $attemptedUrl",
+                    )
+                }
+                if (!body.isRequestSuccessful) {
+                    return ApiResult.Error(
+                        message = body.displayMessage() ?: "رفض الخادم إعادة قائمة المدن.",
+                        code = code,
+                        errorType = ConnectionErrorType.HTTP_ERROR,
+                        technicalDetails = "HTTP $code | $attemptedUrl",
+                    )
+                }
+                val cities = body.data?.cities
+                    ?.filter { it.displayName.isNotBlank() }
+                    ?.distinctBy { "${it.displayName}|${it.governorateDisplay}" }
+                    ?: return ApiResult.Error(
+                        message = "استجابة المدن لا تحتوي على الحقل data.cities.",
+                        code = code,
+                        errorType = ConnectionErrorType.JSON_PARSE_ERROR,
+                        technicalDetails = "HTTP $code | Missing data.cities | $attemptedUrl",
+                    )
+                ApiResult.Success(cities, body.displayMessage())
+            } else {
+                val (serverMsg, rawPreview) = extractErrorMessage(response)
+                ApiResult.Error(
+                    message = mapHttpErrorMessage(code, serverMsg),
+                    code = code,
+                    isUnauthorized = code == 401,
+                    isConflict = code == 409,
+                    errorType = ConnectionErrorType.HTTP_ERROR,
+                    technicalDetails = buildString {
+                        append("HTTP $code | $attemptedUrl")
+                        if (!rawPreview.isNullOrBlank()) append("\nالاستجابة: $rawPreview")
+                    },
+                )
+            }
+        } catch (e: Exception) {
+            classifyNetworkException(e)
+        }
+    }
 
     // ==========================
     // Auth & Session

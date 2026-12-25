@@ -19,8 +19,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.HourglassTop
@@ -28,12 +30,16 @@ import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,7 +88,7 @@ fun LoginScreen(
     serverBaseUrl: String,
     sessionExpiredMessage: String?,
     authActionState: UiState<String>,
-    onLogin: (String, String, Boolean) -> Unit,
+    onLogin: (String, String) -> Unit,
     onNavigateCustomerRegister: () -> Unit,
     onNavigatePartnerRegister: (String) -> Unit,
     onOpenServerSettings: () -> Unit,
@@ -91,8 +97,7 @@ fun LoginScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var legacyMode by remember { mutableStateOf(false) }
-    var localPinError by remember { mutableStateOf<String?>(null) }
+    var localPasswordError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -189,25 +194,11 @@ fun LoginScreen(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { raw ->
-                        if (legacyMode) {
-                            password = raw
-                            localPinError = null
-                        } else {
-                            val sanitized = PasswordValidator.sanitizePinInput(raw)
-                            password = sanitized
-                            localPinError = if (raw.any { it !in '0'..'9' }) {
-                                "يُسمح بالأرقام فقط من 0 إلى 9 (بدون حروف أو رموز)."
-                            } else if (raw.length > PasswordValidator.REQUIRED_LENGTH) {
-                                "كلمة المرور يجب ألا تزيد عن 6 أرقام."
-                            } else {
-                                null
-                            }
-                        }
+                        password = raw
+                        localPasswordError = null
                     },
-                    label = {
-                        Text(if (legacyMode) "كلمة المرور (حساب قديم)" else "كلمة المرور (6 أرقام فقط)")
-                    },
-                    placeholder = { Text(if (legacyMode) "أدخل كلمة مرورك الحالية" else "مثال: 123456") },
+                    label = { Text("كلمة المرور") },
+                    placeholder = { Text("أدخل كلمة مرور حسابك") },
                     leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null, tint = SolarEmerald) },
                     trailingIcon = {
                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -217,40 +208,21 @@ fun LoginScreen(
                             )
                         }
                     },
-                    isError = localPinError != null,
+                    isError = localPasswordError != null,
                     supportingText = {
                         Text(
-                            text = localPinError
-                                ?: if (legacyMode) "وضع الحساب القديم لا يغيّر كلمة مرورك المخزنة في PHP."
-                                else "أدخل 6 أرقام بالضبط من 0 إلى 9 (${password.length}/6)",
+                            text = localPasswordError
+                                ?: "يدعم تسجيل الدخول كلمات المرور الحالية والقديمة كما يقبلها خادم PHP.",
                         )
                     },
                     visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (legacyMode) KeyboardType.Password else KeyboardType.NumberPassword
-                    ),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("login_password_input"),
                 )
-
-                TextButton(
-                    onClick = {
-                        legacyMode = !legacyMode
-                        password = ""
-                        localPinError = null
-                    },
-                    modifier = Modifier.align(Alignment.Start),
-                ) {
-                    Text(
-                        text = if (legacyMode) "العودة إلى رمز الدخول من 6 أرقام"
-                        else "لديك حساب قديم بكلمة مرور نصية؟",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = SolarGoldDark,
-                    )
-                }
 
                 if (authActionState is UiState.Error) {
                     Spacer(modifier = Modifier.height(6.dp))
@@ -275,15 +247,13 @@ fun LoginScreen(
                     isLoading = authActionState is UiState.Loading,
                     testTag = "login_submit_button",
                     onClick = {
-                        if (!legacyMode) {
-                            val err = PasswordValidator.validateSixDigitPin(password)
-                            if (err != null) {
-                                localPinError = err
-                                return@SolarPrimaryButton
-                            }
+                        val err = PasswordValidator.validateLoginPassword(password)
+                        if (err != null) {
+                            localPasswordError = err
+                            return@SolarPrimaryButton
                         }
-                        localPinError = null
-                        onLogin(email, password, legacyMode)
+                        localPasswordError = null
+                        onLogin(email, password)
                     },
                 )
             }
@@ -292,8 +262,8 @@ fun LoginScreen(
         Spacer(modifier = Modifier.height(14.dp))
 
         ServerGapNoticeCard(
-            title = "توافق كلمة المرور (6 أرقام) مع خادم PHP",
-            message = "التطبيق يفرض 6 أرقام فقط افتراضياً ولا يغيّر كلمات مرور الحسابات القديمة في الخادم. يمكن للحسابات القديمة استخدام خيار «حساب قديم» دون تعطل.",
+            title = "توافق كلمة المرور مع خادم PHP",
+            message = "يسمح تسجيل الدخول بكلمات مرور الحسابات القديمة كما هي دون فرض حد أدنى 8 أحرف. أما الحسابات الجديدة فيُشترط لها 8 أحرف أو أكثر.",
         )
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -389,10 +359,21 @@ fun LoginScreen(
 @Composable
 fun CustomerRegisterScreen(
     cities: List<CityItem>,
-    citiesUsingFallback: Boolean,
+    citiesLoading: Boolean = false,
+    citiesUsingFallback: Boolean = false,
+    citiesErrorMessage: String? = null,
     authActionState: UiState<String>,
     onNeedCities: () -> Unit,
-    onRegister: (String, String, String, String, String, String) -> Unit,
+    onRetryCities: () -> Unit = onNeedCities,
+    onRegister: (
+        fullName: String,
+        email: String,
+        phone: String,
+        password: String,
+        confirmPassword: String,
+        city: String,
+        address: String,
+    ) -> Unit,
     onBack: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onNeedCities() }
@@ -401,10 +382,27 @@ fun CustomerRegisterScreen(
     var email by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var city by remember(cities) { mutableStateOf(cities.firstOrNull()?.displayName ?: "") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var selectedCity by remember { mutableStateOf("") }
+    var selectedGovernorate by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var localPinError by remember { mutableStateOf<String?>(null) }
+    var confirmPasswordVisible by remember { mutableStateOf(false) }
+    var localPasswordError by remember { mutableStateOf<String?>(null) }
+    var localConfirmError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(cities) {
+        if (cities.isNotEmpty()) {
+            val matched = cities.firstOrNull { it.displayName == selectedCity }
+            if (matched != null) {
+                selectedGovernorate = matched.governorateDisplay
+            } else if (selectedCity.isBlank()) {
+                val first = cities.first()
+                selectedCity = first.displayName
+                selectedGovernorate = first.governorateDisplay
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -421,13 +419,23 @@ fun CustomerRegisterScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ServerGapNoticeCard(
-                title = "ملاحظة الصورة الشخصية وتنسيق كلمة المرور",
-                message = "التسجيل يعتمد رمز مرور من 6 أرقام فقط (مثال: 123456). إذا كان خادم PHP يفرض حداً أدنى 8 أحرف، سيظهر رد الخادم مباشرة دون تغيير بيانات قديمة.",
+                title = "متطلبات كلمة المرور",
+                message = "كلمة المرور يجب ألا تقل عن 8 أحرف، ويمكن استخدام الأرقام والحروف الإنجليزية والرموز.",
             )
             if (citiesUsingFallback) {
                 ServerGapNoticeCard(
-                    title = "قائمة المدن الاحتياطية",
-                    message = "تعذر جلب المدن من الخادم (/meta/yemen-cities)، تُعرض القائمة المحلية مؤقتاً.",
+                    title = "بيانات احتياطية مؤقتة للمدن",
+                    message = buildString {
+                        append("تعذر الاتصال بالخادم لجلب المدن، وتُعرض القائمة المحلية كحل احتياطي مؤقت فقط.")
+                        if (!citiesErrorMessage.isNullOrBlank()) {
+                            append("\nالسبب: $citiesErrorMessage")
+                        }
+                    },
+                )
+            } else if (!citiesLoading && !citiesErrorMessage.isNullOrBlank()) {
+                ServerGapNoticeCard(
+                    title = "تعذر جلب قائمة المدن من الخادم",
+                    message = citiesErrorMessage,
                 )
             }
             OutlinedTextField(
@@ -462,15 +470,18 @@ fun CustomerRegisterScreen(
             OutlinedTextField(
                 value = password,
                 onValueChange = { raw ->
-                    password = PasswordValidator.sanitizePinInput(raw)
-                    localPinError = when {
-                        raw.any { it !in '0'..'9' } -> "يُسمح بالأرقام فقط من 0 إلى 9 (بدون حروف أو رموز)."
-                        raw.length > PasswordValidator.REQUIRED_LENGTH -> "كلمة المرور يجب ألا تزيد عن 6 أرقام."
-                        else -> null
+                    password = raw
+                    localPasswordError = if (raw.isNotEmpty() && raw.length < PasswordValidator.MIN_REGISTRATION_LENGTH) {
+                        "كلمة المرور يجب ألا تقل عن 8 أحرف (تم إدخال ${raw.length})."
+                    } else {
+                        null
+                    }
+                    if (confirmPassword.isNotEmpty()) {
+                        localConfirmError = PasswordValidator.validatePasswordConfirmation(raw, confirmPassword)
                     }
                 },
-                label = { Text("كلمة المرور (6 أرقام فقط) *") },
-                placeholder = { Text("123456") },
+                label = { Text("كلمة المرور (8 أحرف على الأقل) *") },
+                placeholder = { Text("أدخل 8 أحرف أو أكثر (حروف/أرقام/رموز)") },
                 leadingIcon = { Icon(Icons.Filled.Lock, null, tint = SolarEmerald) },
                 trailingIcon = {
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -480,24 +491,73 @@ fun CustomerRegisterScreen(
                         )
                     }
                 },
-                isError = localPinError != null,
+                isError = localPasswordError != null,
                 supportingText = {
-                    Text(localPinError ?: "6 أرقام بالضبط من 0 إلى 9 (${password.length}/6)")
+                    val countText = if (password.length < PasswordValidator.MIN_REGISTRATION_LENGTH) {
+                        "${password.length}/${PasswordValidator.MIN_REGISTRATION_LENGTH}"
+                    } else {
+                        "${password.length} أحرف"
+                    }
+                    Text(localPasswordError ?: "كلمة المرور يجب ألا تقل عن 8 أحرف ($countText)")
                 },
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().testTag("reg_password_input"),
             )
             OutlinedTextField(
-                value = city,
-                onValueChange = { city = it },
-                label = { Text("المدينة / المحافظة") },
-                leadingIcon = { Icon(Icons.Filled.LocationCity, null, tint = SolarEmerald) },
+                value = confirmPassword,
+                onValueChange = { raw ->
+                    confirmPassword = raw
+                    localConfirmError = if (raw.isNotEmpty()) {
+                        PasswordValidator.validatePasswordConfirmation(password, raw)
+                    } else {
+                        null
+                    }
+                },
+                label = { Text("تأكيد كلمة المرور *") },
+                placeholder = { Text("أعد إدخال كلمة المرور") },
+                leadingIcon = { Icon(Icons.Filled.Lock, null, tint = SolarEmerald) },
+                trailingIcon = {
+                    IconButton(onClick = { confirmPasswordVisible = !confirmPasswordVisible }) {
+                        Icon(
+                            if (confirmPasswordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = stringResource(R.string.cd_password_visibility),
+                        )
+                    }
+                },
+                isError = localConfirmError != null,
+                supportingText = {
+                    if (localConfirmError != null) {
+                        Text(localConfirmError!!)
+                    } else if (confirmPassword.isNotEmpty() && confirmPassword == password) {
+                        Text("كلمتا المرور متطابقتان.")
+                    }
+                },
+                visualTransformation = if (confirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("reg_confirm_password_input"),
+            )
+            YemenCityDropdownField(
+                cities = cities,
+                selectedCity = selectedCity,
+                selectedGovernorate = selectedGovernorate,
+                isLoading = citiesLoading,
+                isUsingFallback = citiesUsingFallback,
+                errorMessage = citiesErrorMessage,
+                onSelectCity = { item ->
+                    selectedCity = item.displayName
+                    selectedGovernorate = item.governorateDisplay
+                },
+                onManualCityChange = { manual ->
+                    selectedCity = manual
+                    selectedGovernorate = cities.firstOrNull { it.displayName == manual }?.governorateDisplay.orEmpty()
+                },
+                onRetry = onRetryCities,
+                testTag = "reg_city_input",
             )
             OutlinedTextField(
                 value = address,
@@ -517,13 +577,14 @@ fun CustomerRegisterScreen(
                 isLoading = authActionState is UiState.Loading,
                 testTag = "reg_submit_button",
                 onClick = {
-                    val err = PasswordValidator.validateSixDigitPin(password)
-                    if (err != null) {
-                        localPinError = err
+                    val passwordErr = PasswordValidator.validateRegistrationPassword(password)
+                    val confirmErr = PasswordValidator.validatePasswordConfirmation(password, confirmPassword)
+                    localPasswordError = passwordErr
+                    localConfirmError = confirmErr
+                    if (passwordErr != null || confirmErr != null) {
                         return@SolarPrimaryButton
                     }
-                    localPinError = null
-                    onRegister(fullName, email, phone, password, city, address)
+                    onRegister(fullName, email, phone, password, confirmPassword, selectedCity, address)
                 },
             )
             Spacer(modifier = Modifier.height(16.dp))
@@ -532,11 +593,135 @@ fun CustomerRegisterScreen(
 }
 
 @Composable
+private fun YemenCityDropdownField(
+    cities: List<CityItem>,
+    selectedCity: String,
+    selectedGovernorate: String,
+    isLoading: Boolean,
+    isUsingFallback: Boolean,
+    errorMessage: String?,
+    onSelectCity: (CityItem) -> Unit,
+    onManualCityChange: (String) -> Unit,
+    onRetry: () -> Unit,
+    testTag: String,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = selectedCity,
+                onValueChange = { if (cities.isEmpty()) onManualCityChange(it) },
+                readOnly = cities.isNotEmpty(),
+                label = { Text("المدينة / المحافظة") },
+                placeholder = {
+                    Text(if (isLoading) "جاري تحميل المدن..." else "اختر المدينة")
+                },
+                leadingIcon = { Icon(Icons.Filled.LocationCity, null, tint = SolarEmerald) },
+                trailingIcon = {
+                    when {
+                        isLoading -> CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = SolarEmerald,
+                        )
+                        cities.isNotEmpty() -> IconButton(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier.testTag("${testTag}_toggle"),
+                        ) {
+                            Icon(Icons.Filled.ArrowDropDown, contentDescription = "اختر المدينة", tint = SolarEmerald)
+                        }
+                        !errorMessage.isNullOrBlank() -> IconButton(
+                            onClick = onRetry,
+                            modifier = Modifier.testTag("${testTag}_retry"),
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "إعادة جلب المدن", tint = SolarEmerald)
+                        }
+                    }
+                },
+                isError = !isLoading && !errorMessage.isNullOrBlank() && !isUsingFallback,
+                supportingText = {
+                    when {
+                        isLoading -> Text("جاري جلب قائمة المدن والمحافظات من الخادم...")
+                        isUsingFallback && selectedGovernorate.isNotBlank() ->
+                            Text("المحافظة: $selectedGovernorate (قائمة احتياطية مؤقتة)")
+                        isUsingFallback ->
+                            Text("تُعرض قائمة احتياطية مؤقتة لحين توفر الاتصال بالخادم.")
+                        selectedGovernorate.isNotBlank() ->
+                            Text("المحافظة: $selectedGovernorate")
+                        !errorMessage.isNullOrBlank() ->
+                            Text(errorMessage)
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(testTag),
+            )
+            if (cities.isNotEmpty() && !isLoading) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clickable { expanded = true },
+                )
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.fillMaxWidth(0.9f),
+            ) {
+                cities.forEach { item ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(
+                                    text = item.displayName,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SolarNavy,
+                                )
+                                if (item.governorateDisplay.isNotBlank()) {
+                                    Text(
+                                        text = "محافظة: ${item.governorateDisplay}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        },
+                        onClick = {
+                            onSelectCity(item)
+                            expanded = false
+                        },
+                    )
+                }
+            }
+        }
+
+        if (!isLoading && (isUsingFallback || !errorMessage.isNullOrBlank())) {
+            TextButton(
+                onClick = onRetry,
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = SolarEmerald)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("إعادة محاولة جلب المدن من الخادم", color = SolarEmerald)
+            }
+        }
+    }
+}
+
+@Composable
 fun PartnerRegisterScreen(
     initialRole: String,
     cities: List<CityItem>,
+    citiesLoading: Boolean = false,
+    citiesUsingFallback: Boolean = false,
+    citiesErrorMessage: String? = null,
     authActionState: UiState<String>,
     onNeedCities: () -> Unit,
+    onRetryCities: () -> Unit = onNeedCities,
     onSubmitPartner: (
         userType: String,
         fullName: String,
@@ -569,9 +754,23 @@ fun PartnerRegisterScreen(
     var phone by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var localPinError by remember { mutableStateOf<String?>(null) }
-    var city by remember(cities) { mutableStateOf(cities.firstOrNull()?.displayName ?: "") }
+    var localPasswordError by remember { mutableStateOf<String?>(null) }
+    var city by remember { mutableStateOf("") }
+    var governorate by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
+
+    LaunchedEffect(cities) {
+        if (cities.isNotEmpty()) {
+            val matched = cities.firstOrNull { it.displayName == city }
+            if (matched != null) {
+                governorate = matched.governorateDisplay
+            } else if (city.isBlank()) {
+                val first = cities.first()
+                city = first.displayName
+                governorate = first.governorateDisplay
+            }
+        }
+    }
 
     // Seller fields
     var shopName by remember { mutableStateOf("") }
@@ -628,15 +827,15 @@ fun PartnerRegisterScreen(
             OutlinedTextField(
                 value = password,
                 onValueChange = { raw ->
-                    password = PasswordValidator.sanitizePinInput(raw)
-                    localPinError = when {
-                        raw.any { it !in '0'..'9' } -> "يُسمح بالأرقام فقط من 0 إلى 9 (بدون حروف أو رموز)."
-                        raw.length > PasswordValidator.REQUIRED_LENGTH -> "كلمة المرور يجب ألا تزيد عن 6 أرقام."
-                        else -> null
+                    password = raw
+                    localPasswordError = if (raw.isNotEmpty() && raw.length < PasswordValidator.MIN_REGISTRATION_LENGTH) {
+                        "كلمة المرور يجب ألا تقل عن 8 أحرف (تم إدخال ${raw.length})."
+                    } else {
+                        null
                     }
                 },
-                label = { Text("كلمة المرور (6 أرقام فقط) *") },
-                placeholder = { Text("123456") },
+                label = { Text("كلمة المرور (8 أحرف على الأقل) *") },
+                placeholder = { Text("أدخل 8 أحرف أو أكثر (حروف/أرقام/رموز)") },
                 leadingIcon = { Icon(Icons.Filled.Lock, null, tint = SolarEmerald) },
                 trailingIcon = {
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -646,17 +845,39 @@ fun PartnerRegisterScreen(
                         )
                     }
                 },
-                isError = localPinError != null,
+                isError = localPasswordError != null,
                 supportingText = {
-                    Text(localPinError ?: "6 أرقام بالضبط من 0 إلى 9 (${password.length}/6)")
+                    val countText = if (password.length < PasswordValidator.MIN_REGISTRATION_LENGTH) {
+                        "${password.length}/${PasswordValidator.MIN_REGISTRATION_LENGTH}"
+                    } else {
+                        "${password.length} أحرف"
+                    }
+                    Text(localPasswordError ?: "كلمة المرور يجب ألا تقل عن 8 أحرف ($countText)")
                 },
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().testTag("partner_reg_password_input"),
             )
-            OutlinedTextField(value = city, onValueChange = { city = it }, label = { Text("المدينة") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            YemenCityDropdownField(
+                cities = cities,
+                selectedCity = city,
+                selectedGovernorate = governorate,
+                isLoading = citiesLoading,
+                isUsingFallback = citiesUsingFallback,
+                errorMessage = citiesErrorMessage,
+                onSelectCity = { item ->
+                    city = item.displayName
+                    governorate = item.governorateDisplay
+                },
+                onManualCityChange = { manual ->
+                    city = manual
+                    governorate = cities.firstOrNull { it.displayName == manual }?.governorateDisplay.orEmpty()
+                },
+                onRetry = onRetryCities,
+                testTag = "partner_reg_city_input",
+            )
             OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("العنوان") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
 
             if (role == "seller") {
@@ -721,12 +942,12 @@ fun PartnerRegisterScreen(
                 isLoading = authActionState is UiState.Loading,
                 testTag = "partner_register_submit",
                 onClick = {
-                    val err = PasswordValidator.validateSixDigitPin(password)
+                    val err = PasswordValidator.validateRegistrationPassword(password)
                     if (err != null) {
-                        localPinError = err
+                        localPasswordError = err
                         return@SolarPrimaryButton
                     }
-                    localPinError = null
+                    localPasswordError = null
                     onSubmitPartner(
                         role, fullName, email, phone, password, city, address,
                         shopName, shopDescription, shopSpecs,

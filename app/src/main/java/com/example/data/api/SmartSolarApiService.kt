@@ -23,7 +23,7 @@ interface SmartSolarApiService {
     suspend fun getAppSettings(): Response<ApiEnvelope<AppSettingsData>>
 
     @GET("meta/yemen-cities")
-    suspend fun getYemenCities(): Response<ApiEnvelope<List<CityItem>>>
+    suspend fun getYemenCities(): Response<ApiEnvelope<YemenCitiesData>>
 
     // Auth
     @POST("auth/register")

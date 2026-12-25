@@ -1,14 +1,19 @@
 package com.example
 
+import com.example.data.api.ApiEnvelope
+import com.example.data.api.CityItem
 import com.example.data.api.ConnectionErrorType
 import com.example.data.api.ProbeStatus
 import com.example.data.api.ProductItem
 import com.example.data.api.StoreSummary
+import com.example.data.api.YemenCitiesData
 import com.example.data.api.classifyHttpProbeStatus
 import com.example.data.api.classifyNetworkException
+import com.example.data.api.smartSolarMoshi
 import com.example.data.preferences.ServerConfig
 import com.example.ui.state.PasswordValidator
 import com.squareup.moshi.JsonDataException
+import com.squareup.moshi.Types
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -22,33 +27,97 @@ import java.net.UnknownHostException
 class SmartSolarUpgradeTest {
 
     @Test
-    fun `password validator accepts exact 6 ASCII digits`() {
-        assertTrue(PasswordValidator.isValidSixDigitPin("123456"))
-        assertTrue(PasswordValidator.isValidSixDigitPin("000000"))
-        assertTrue(PasswordValidator.isValidSixDigitPin("987654"))
-        assertNull(PasswordValidator.validateSixDigitPin("123456"))
+    fun `password validator accepts 8 or more chars including letters digits and symbols`() {
+        assertTrue(PasswordValidator.isValidRegistrationPassword("12345678"))
+        assertTrue(PasswordValidator.isValidRegistrationPassword("Solar@2026"))
+        assertTrue(PasswordValidator.isValidRegistrationPassword("Ab1!xy#9"))
+        assertTrue(PasswordValidator.isValidRegistrationPassword("very-long-password-123!"))
+        assertNull(PasswordValidator.validateRegistrationPassword("Solar@2026!"))
     }
 
     @Test
-    fun `password validator rejects short long letters symbols and empty`() {
-        assertFalse(PasswordValidator.isValidSixDigitPin(""))
-        assertFalse(PasswordValidator.isValidSixDigitPin("12345"))
-        assertFalse(PasswordValidator.isValidSixDigitPin("1234567"))
-        assertFalse(PasswordValidator.isValidSixDigitPin("12a456"))
-        assertFalse(PasswordValidator.isValidSixDigitPin("12-456"))
-        assertFalse(PasswordValidator.isValidSixDigitPin("12 456"))
+    fun `password validator rejects passwords shorter than 8 chars or blank`() {
+        assertFalse(PasswordValidator.isValidRegistrationPassword(""))
+        assertFalse(PasswordValidator.isValidRegistrationPassword("123456"))
+        assertFalse(PasswordValidator.isValidRegistrationPassword("Ab1!567"))
+        assertFalse(PasswordValidator.isValidRegistrationPassword("        "))
 
-        assertNotNull(PasswordValidator.validateSixDigitPin(""))
-        assertNotNull(PasswordValidator.validateSixDigitPin("123"))
-        assertNotNull(PasswordValidator.validateSixDigitPin("1234567"))
-        assertNotNull(PasswordValidator.validateSixDigitPin("abc123"))
+        assertNotNull(PasswordValidator.validateRegistrationPassword(""))
+        val shortErr = PasswordValidator.validateRegistrationPassword("1234567")
+        assertNotNull(shortErr)
+        assertTrue(shortErr!!.contains("8 أحرف"))
     }
 
     @Test
-    fun `password sanitizer keeps only first 6 ASCII digits`() {
-        assertEquals("123456", PasswordValidator.sanitizePinInput("12a34!5678"))
-        assertEquals("09", PasswordValidator.sanitizePinInput("ab0-9cd"))
-        assertEquals("", PasswordValidator.sanitizePinInput("abc!@#"))
+    fun `password confirmation requires exact match`() {
+        assertNull(PasswordValidator.validatePasswordConfirmation("Solar@2026!", "Solar@2026!"))
+        assertNotNull(PasswordValidator.validatePasswordConfirmation("Solar@2026!", ""))
+        assertNotNull(PasswordValidator.validatePasswordConfirmation("Solar@2026!", "solar@2026!"))
+        assertNotNull(PasswordValidator.validatePasswordConfirmation("Solar@2026!", "Solar@2026"))
+    }
+
+    @Test
+    fun `login password validator allows legacy accounts shorter than 8 chars`() {
+        assertNull(PasswordValidator.validateLoginPassword("123456"))
+        assertNull(PasswordValidator.validateLoginPassword("1234"))
+        assertNull(PasswordValidator.validateLoginPassword("old1"))
+        assertNull(PasswordValidator.validateLoginPassword("Solar@2026!"))
+        assertNotNull(PasswordValidator.validateLoginPassword(""))
+        assertNotNull(PasswordValidator.validateLoginPassword("   "))
+    }
+
+    @Test
+    fun `yemen cities envelope parses exact PHP data cities json without id or name_ar`() {
+        val json = """
+            {
+              "ok": true,
+              "data": {
+                "cities": [
+                  {
+                    "city_name": "صنعاء",
+                    "governorate": "أمانة العاصمة"
+                  },
+                  {
+                    "city_name": "المكلا",
+                    "governorate": "حضرموت"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val type = Types.newParameterizedType(ApiEnvelope::class.java, YemenCitiesData::class.java)
+        val adapter = smartSolarMoshi.adapter<ApiEnvelope<YemenCitiesData>>(type)
+        val envelope = adapter.fromJson(json)
+
+        assertNotNull(envelope)
+        assertEquals(true, envelope!!.ok)
+        assertTrue(envelope.isRequestSuccessful)
+
+        val cities = envelope.data?.cities
+        assertNotNull(cities)
+        assertEquals(2, cities!!.size)
+
+        val sanaa = cities[0]
+        assertEquals("صنعاء", sanaa.cityName)
+        assertEquals("صنعاء", sanaa.displayName)
+        assertEquals("أمانة العاصمة", sanaa.governorate)
+        assertEquals("أمانة العاصمة", sanaa.governorateDisplay)
+        assertEquals("صنعاء — أمانة العاصمة", sanaa.fullLabel)
+
+        val mukalla = cities[1]
+        assertEquals("المكلا", mukalla.displayName)
+        assertEquals("حضرموت", mukalla.governorateDisplay)
+    }
+
+    @Test
+    fun `api envelope ok false marks request unsuccessful`() {
+        val json = """{"ok": false, "message": "تعذر جلب البيانات"}"""
+        val type = Types.newParameterizedType(ApiEnvelope::class.java, YemenCitiesData::class.java)
+        val envelope = smartSolarMoshi.adapter<ApiEnvelope<YemenCitiesData>>(type).fromJson(json)
+        assertNotNull(envelope)
+        assertFalse(envelope!!.isRequestSuccessful)
+        assertEquals("تعذر جلب البيانات", envelope.displayMessage())
     }
 
     @Test

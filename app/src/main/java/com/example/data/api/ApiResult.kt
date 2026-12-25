@@ -63,7 +63,7 @@ fun mapHttpErrorMessage(code: Int, serverMessage: String? = null): String {
     }
 }
 
-private fun extractErrorMessage(response: Response<*>): Pair<String?, String?> {
+internal fun extractErrorMessage(response: Response<*>): Pair<String?, String?> {
     return try {
         val raw = response.errorBody()?.string()?.trim().orEmpty()
         if (raw.isEmpty()) return null to null
@@ -153,7 +153,7 @@ suspend fun <T> safeApiCall(
         val attemptedUrl = response.raw().request.url.toString()
         if (response.isSuccessful) {
             val body = response.body()
-            if (body?.success == false) {
+            if (body != null && !body.isRequestSuccessful) {
                 return ApiResult.Error(
                     message = body.displayMessage() ?: "رفض الخادم تنفيذ العملية.",
                     code = code,

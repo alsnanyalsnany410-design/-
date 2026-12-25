@@ -75,8 +75,12 @@ class MainViewModel(
 
     private val _cities = MutableStateFlow<List<CityItem>>(emptyList())
     val cities: StateFlow<List<CityItem>> = _cities.asStateFlow()
+    private val _citiesLoading = MutableStateFlow(false)
+    val citiesLoading: StateFlow<Boolean> = _citiesLoading.asStateFlow()
     private val _citiesUsingFallback = MutableStateFlow(false)
     val citiesUsingFallback: StateFlow<Boolean> = _citiesUsingFallback.asStateFlow()
+    private val _citiesErrorMessage = MutableStateFlow<String?>(null)
+    val citiesErrorMessage: StateFlow<String?> = _citiesErrorMessage.asStateFlow()
     private var citiesFetched = false
 
     private val _notificationsState = MutableStateFlow<UiState<List<NotificationItem>>>(UiState.Idle)
@@ -266,6 +270,9 @@ class MainViewModel(
             repository.saveServerConfig(normalized)
             _serverConfig.value = normalized
             citiesFetched = false
+            _cities.value = emptyList()
+            _citiesUsingFallback.value = false
+            _citiesErrorMessage.value = null
             appSettingsLoadedForCurrentUrl = false
             _lastDiagnosticReport.value = null
             // Never claim saving equals a successful connection — inform the user honestly.
@@ -276,45 +283,55 @@ class MainViewModel(
     }
 
     fun loadCities(force: Boolean = false) {
-        if (citiesFetched && !force && _cities.value.isNotEmpty()) return
+        if (citiesFetched && !force && !_citiesUsingFallback.value && _cities.value.isNotEmpty()) return
+        if (_citiesLoading.value) return
         viewModelScope.launch {
-            when (val res = repository.fetchYemenCities()) {
-                is ApiResult.Success -> {
-                    citiesFetched = true
-                    if (res.data.isNotEmpty()) {
-                        _cities.value = res.data
-                        _citiesUsingFallback.value = false
-                    } else {
-                        _cities.value = SolarFormatters.fallbackYemenCities.map { CityItem(nameAr = it) }
-                        _citiesUsingFallback.value = true
+            _citiesLoading.value = true
+            _citiesErrorMessage.value = null
+            try {
+                when (val res = repository.fetchYemenCities()) {
+                    is ApiResult.Success -> {
+                        if (res.data.isNotEmpty()) {
+                            citiesFetched = true
+                            _cities.value = res.data
+                            _citiesUsingFallback.value = false
+                            _citiesErrorMessage.value = null
+                        } else {
+                            citiesFetched = false
+                            _cities.value = emptyList()
+                            _citiesUsingFallback.value = false
+                            _citiesErrorMessage.value = "أعاد الخادم قائمة مدن فارغة."
+                        }
+                    }
+                    is ApiResult.Error -> {
+                        citiesFetched = false
+                        _citiesErrorMessage.value = res.message
+                        if (res.isNetworkError) {
+                            // Keep offline fallback ONLY when the network/connection is unreachable.
+                            _cities.value = SolarFormatters.fallbackYemenCityItems
+                            _citiesUsingFallback.value = true
+                        } else {
+                            // Surface real server/JSON error instead of masking it as fallback server data.
+                            _cities.value = emptyList()
+                            _citiesUsingFallback.value = false
+                        }
                     }
                 }
-                is ApiResult.Error -> {
-                    if (_cities.value.isEmpty()) {
-                        _cities.value = SolarFormatters.fallbackYemenCities.map { CityItem(nameAr = it) }
-                        _citiesUsingFallback.value = true
-                    }
-                }
+            } finally {
+                _citiesLoading.value = false
             }
         }
     }
 
-    fun login(email: String, password: String, legacyTextPasswordMode: Boolean = false) {
+    fun login(email: String, password: String) {
         if (email.isBlank()) {
             _authActionState.value = UiState.Error("يرجى إدخال البريد الإلكتروني.")
             return
         }
-        if (legacyTextPasswordMode) {
-            if (password.isBlank()) {
-                _authActionState.value = UiState.Error("يرجى إدخال كلمة المرور.")
-                return
-            }
-        } else {
-            val pinError = PasswordValidator.validateSixDigitPin(password)
-            if (pinError != null) {
-                _authActionState.value = UiState.Error(pinError)
-                return
-            }
+        val loginPasswordError = PasswordValidator.validateLoginPassword(password)
+        if (loginPasswordError != null) {
+            _authActionState.value = UiState.Error(loginPasswordError)
+            return
         }
 
         viewModelScope.launch {
@@ -344,6 +361,7 @@ class MainViewModel(
         email: String,
         phone: String,
         password: String,
+        confirmPassword: String,
         city: String,
         address: String,
     ) {
@@ -359,9 +377,14 @@ class MainViewModel(
             _authActionState.value = UiState.Error("رقم الهاتف مطلوب.")
             return
         }
-        val pinError = PasswordValidator.validateSixDigitPin(password)
-        if (pinError != null) {
-            _authActionState.value = UiState.Error(pinError)
+        val passwordError = PasswordValidator.validateRegistrationPassword(password)
+        if (passwordError != null) {
+            _authActionState.value = UiState.Error(passwordError)
+            return
+        }
+        val confirmError = PasswordValidator.validatePasswordConfirmation(password, confirmPassword)
+        if (confirmError != null) {
+            _authActionState.value = UiState.Error(confirmError)
             return
         }
 
@@ -417,9 +440,9 @@ class MainViewModel(
             _authActionState.value = UiState.Error("يرجى إكمال الاسم والبريد الصحيح ورقم الهاتف.")
             return
         }
-        val pinError = PasswordValidator.validateSixDigitPin(password)
-        if (pinError != null) {
-            _authActionState.value = UiState.Error(pinError)
+        val passwordError = PasswordValidator.validateRegistrationPassword(password)
+        if (passwordError != null) {
+            _authActionState.value = UiState.Error(passwordError)
             return
         }
         if (userType == "seller" && shopName.isBlank()) {
