@@ -52,8 +52,13 @@ class MainViewModel(
     private val _connectionStatus = MutableStateFlow<UiState<ConnectionDiagnosticReport>>(UiState.Idle)
     val connectionStatus: StateFlow<UiState<ConnectionDiagnosticReport>> = _connectionStatus.asStateFlow()
 
+    private val _lastDiagnosticReport = MutableStateFlow<ConnectionDiagnosticReport?>(null)
+    val lastDiagnosticReport: StateFlow<ConnectionDiagnosticReport?> = _lastDiagnosticReport.asStateFlow()
+
     private val _serverSavedNotice = MutableStateFlow<String?>(null)
     val serverSavedNotice: StateFlow<String?> = _serverSavedNotice.asStateFlow()
+
+    private var appSettingsLoadedForCurrentUrl = false
 
     private val _currentUser = MutableStateFlow<UserProfile?>(null)
     val currentUser: StateFlow<UserProfile?> = _currentUser.asStateFlow()
@@ -200,6 +205,7 @@ class MainViewModel(
 
     fun clearConnectionStatus() {
         _connectionStatus.value = UiState.Idle
+        _lastDiagnosticReport.value = null
         _serverSavedNotice.value = null
     }
 
@@ -207,11 +213,32 @@ class MainViewModel(
         _supportState.value = UiState.Idle
     }
 
+    /**
+     * Loads platform branding/theme/currencies in the background ONLY after entering Home.
+     * Never blocks Splash or Onboarding.
+     */
+    fun refreshAppSettingsInBackground(force: Boolean = false) {
+        if (!force && appSettingsLoadedForCurrentUrl && _appSettings.value != null) return
+        viewModelScope.launch {
+            when (val res = repository.fetchAppSettings()) {
+                is ApiResult.Success -> {
+                    _appSettings.value = res.data
+                    appSettingsLoadedForCurrentUrl = true
+                }
+                is ApiResult.Error -> {
+                    // Keep cached settings silently; catalog screens surface real connection errors.
+                }
+            }
+        }
+    }
+
     fun testConnection(rawUrl: String) {
         viewModelScope.launch {
             _serverSavedNotice.value = null
+            _lastDiagnosticReport.value = null
             _connectionStatus.value = UiState.Loading
             val report = repository.testConnection(rawUrl)
+            _lastDiagnosticReport.value = report
             if (report.isApiValid) {
                 _connectionStatus.value = UiState.Success(report)
             } else {
@@ -227,6 +254,7 @@ class MainViewModel(
         val validationError = ServerConfig.validateBaseUrl(rawUrl)
         if (validationError != null) {
             _serverSavedNotice.value = null
+            _lastDiagnosticReport.value = null
             _connectionStatus.value = UiState.Error(
                 message = validationError,
                 technicalDetails = "القيمة المدخلة: \"$rawUrl\"",
@@ -238,9 +266,11 @@ class MainViewModel(
             repository.saveServerConfig(normalized)
             _serverConfig.value = normalized
             citiesFetched = false
+            appSettingsLoadedForCurrentUrl = false
+            _lastDiagnosticReport.value = null
             // Never claim saving equals a successful connection — inform the user honestly.
             _connectionStatus.value = UiState.Idle
-            _serverSavedNotice.value = "تم حفظ الرابط وتحديث جميع خدمات الاتصال إلى:\n${normalized.baseUrl}\nاضغط «اختبار الاتصال» للتحقق من استجابة الخادم."
+            _serverSavedNotice.value = "تم حفظ الرابط المُطبّق وتحديث جميع خدمات الاتصال إلى:\n${normalized.baseUrl}\nاضغط «اختبار الاتصال» للتحقق من مسارات API v1 الخمسة."
         }
         return true
     }

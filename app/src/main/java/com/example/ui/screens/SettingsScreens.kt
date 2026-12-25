@@ -68,7 +68,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.api.ConnectionDiagnosticReport
+import com.example.data.api.EndpointProbeResult
 import com.example.data.api.NotificationItem
+import com.example.data.api.ProbeStatus
 import com.example.data.api.SupportTicketResult
 import com.example.data.api.UserProfile
 import com.example.data.preferences.ServerConfig
@@ -101,6 +103,7 @@ import com.example.ui.theme.SolarSuccessContainer
 fun ServerSettingsScreen(
     currentConfig: ServerConfig,
     connectionStatus: UiState<ConnectionDiagnosticReport>,
+    diagnosticReport: ConnectionDiagnosticReport? = null,
     savedNotice: String?,
     onTestConnection: (String) -> Unit,
     onSaveConfig: (String) -> Boolean,
@@ -112,6 +115,9 @@ fun ServerSettingsScreen(
 
     val validationError = remember(baseUrlInput) {
         if (baseUrlInput.isBlank()) null else ServerConfig.validateBaseUrl(baseUrlInput)
+    }
+    val normalizedPreview = remember(baseUrlInput) {
+        if (baseUrlInput.isBlank()) ServerConfig.DEFAULT_BASE_URL else ServerConfig.normalizeBaseUrl(baseUrlInput)
     }
 
     Column(
@@ -156,7 +162,7 @@ fun ServerSettingsScreen(
                 supportingText = {
                     Text(
                         validationError
-                            ?: "أمثلة: http://10.134.253.35/smart-solar234/api/ أو https://example.com/project/api/",
+                            ?: "مثال: http://10.134.253.35/smart-solar234/public/api/v1/ — يتم إضافة /api/v1/ تلقائياً دون تكرار.",
                         style = MaterialTheme.typography.labelSmall,
                     )
                 },
@@ -198,7 +204,12 @@ fun ServerSettingsScreen(
                         color = SolarForestGreen,
                     )
                     Text(
-                        text = "مسار اختبار الاتصال: ${ServerConfig.normalizeBaseUrl(baseUrlInput)}app/settings",
+                        text = "الرابط بعد التطبيع (دون تكرار /api/v1/): $normalizedPreview",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "صور المنتجات تُحمّل من: ${ServerConfig(baseUrlInput).assetBaseUrl}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -334,6 +345,11 @@ fun ServerSettingsScreen(
                 UiState.Idle -> Unit
             }
 
+            // 5-endpoint detailed probe checklist
+            if (diagnosticReport != null && diagnosticReport.endpoints.isNotEmpty() && connectionStatus !is UiState.Loading) {
+                EndpointDiagnosticsCard(endpoints = diagnosticReport.endpoints)
+            }
+
             // Test Connection Button
             OutlinedButton(
                 onClick = { onTestConnection(baseUrlInput) },
@@ -373,10 +389,11 @@ fun ServerSettingsScreen(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        "• تأكد أن الهاتف والحاسوب (خادم PHP) متصلان بنفس شبكة Wi-Fi.\n" +
-                            "• تأكد من تشغيل Apache أو Nginx ومنفذ HTTP (غالباً 80) وسماح جدار الحماية.\n" +
-                            "• جرّب فتح نفس الرابط من متصفح الهاتف مباشرة للتأكد من الاستجابة.\n" +
-                            "• إذا كانت نسخة PHP لا تحتوي على المسار /app/settings فسيظهر خطأ 404 بدلاً من خطأ مهلة الاتصال.",
+                        "• تأكد أن الرابط ينتهي بـ /public/api/v1/ إذا كان المشروع مثبتاً داخل مجلد فرعي في XAMPP/Apache.\n" +
+                            "• تأكد من تفعيل mod_rewrite وAllowOverride All في Apache.\n" +
+                            "• إذا أعادت المسارات HTTP 404، افحص استخراج REQUEST_URI في public/api/v1/index.php وملف public/.htaccess.\n" +
+                            "• إذا أعاد POST auth/login الرمز 401 فهذا يعني أن مسار الدخول يعمل بنجاح ورفض البيانات التجريبية.\n" +
+                            "• تأكد أن الهاتف والحاسوب متصلان بنفس شبكة Wi-Fi مع السماح للمنفذ 80 في جدار الحماية.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -402,6 +419,67 @@ fun ServerSettingsScreen(
                 message = "يُسمح بـ HTTP محلياً لأغراض الربط الديناميكي مع خادم الشبكة الداخلية عبر عنوان IP قابل للتعديل. عند النشر للإنتاج يُوصى باستخدام HTTPS دائماً.",
             )
             Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun EndpointDiagnosticsCard(endpoints: List<EndpointProbeResult>) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, SolarBorderSoft),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "نتائج فحص مسارات API v1 (${endpoints.size})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            endpoints.forEachIndexed { index, probe ->
+                val (badgeBg, badgeFg) = when {
+                    probe.isExpectedHealthy -> SolarSuccessContainer to SolarSuccess
+                    probe.status == ProbeStatus.AUTH_401 || probe.status == ProbeStatus.VALIDATION_422 ->
+                        SolarEarthyGoldSoft to SolarEarthyGoldDark
+                    else -> SolarAlertContainer to MaterialTheme.colorScheme.error
+                }
+                val codeLabel = probe.httpCode?.toString() ?: "ERR"
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${probe.method} /${probe.path} — ${probe.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(color = badgeBg, shape = RoundedCornerShape(8.dp)) {
+                            Text(
+                                text = "$codeLabel • ${probe.latencyMs}ms",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = badgeFg,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = probe.statusMessage,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (index < endpoints.lastIndex) {
+                    HorizontalDivider(color = SolarBorderSoft)
+                }
+            }
         }
     }
 }

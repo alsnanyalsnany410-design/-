@@ -11,8 +11,62 @@ import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.util.concurrent.TimeUnit
 
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+
+enum class ProbeStatus {
+    OK_200,
+    AUTH_401,
+    FORBIDDEN_403,
+    NOT_FOUND_404,
+    VALIDATION_422,
+    SERVER_500,
+    HTTP_OTHER,
+    JSON_ERROR,
+    NETWORK_ERROR,
+}
+
+data class EndpointProbeResult(
+    val label: String,
+    val method: String,
+    val path: String,
+    val fullUrl: String,
+    val httpCode: Int?,
+    val latencyMs: Long,
+    val status: ProbeStatus,
+    val isExpectedHealthy: Boolean,
+    val statusMessage: String,
+    val responsePreview: String? = null,
+)
+
+fun classifyHttpProbeStatus(
+    code: Int,
+    expectAuthRejection: Boolean = false,
+): Pair<ProbeStatus, String> = when (code) {
+    in 200..299 -> ProbeStatus.OK_200 to if (expectAuthRejection) {
+        "استجاب 200 (ملاحظة: تحقق من منطق التحقق من كلمة المرور في PHP)."
+    } else {
+        "200: نجاح — استجاب المسار بنجاح."
+    }
+    401 -> ProbeStatus.AUTH_401 to if (expectAuthRejection) {
+        "401: المسار يعمل بشكل صحيح (رفض بيانات الدخول التجريبية غير الصحيحة)."
+    } else {
+        "401: المسار يعمل لكنه يتطلب مصادقة / تسجيل الدخول."
+    }
+    403 -> ProbeStatus.FORBIDDEN_403 to "403: المسار يعمل لكن الصلاحيات غير كافية."
+    404 -> ProbeStatus.NOT_FOUND_404 to "404: المسار غير موجود أو خطأ في توجيه PHP / .htaccess."
+    422 -> ProbeStatus.VALIDATION_422 to if (expectAuthRejection) {
+        "422: المسار يعمل (تم الوصول لقواعد التحقق من البيانات)."
+    } else {
+        "422: بيانات الطلب غير صحيحة أو ناقصة."
+    }
+    in 500..599 -> ProbeStatus.SERVER_500 to "HTTP $code: خطأ داخلي في خادم PHP أو قاعدة البيانات."
+    else -> ProbeStatus.HTTP_OTHER to "HTTP $code: استجابة غير متوقعة من الخادم."
+}
+
 data class ConnectionDiagnosticReport(
     val testedUrl: String,
+    val normalizedBaseUrl: String,
     val isReachable: Boolean,
     val isApiValid: Boolean,
     val httpCode: Int?,
@@ -22,6 +76,7 @@ data class ConnectionDiagnosticReport(
     val technicalDetails: String,
     val platformName: String? = null,
     val probePath: String,
+    val endpoints: List<EndpointProbeResult> = emptyList(),
 )
 
 /**
@@ -111,15 +166,21 @@ class ApiClient(
     }
 
     /**
-     * Performs a real diagnostic connection test against the explicit full Base URL.
-     * Uses `app/settings` first (the documented endpoint), and if it returns 404/non-JSON it
-     * reports clearly whether the server itself IS reachable vs. endpoint mismatch.
+     * Performs a real 5-endpoint diagnostic test against the normalized `/api/v1/` Base URL:
+     * 1. GET app/settings
+     * 2. GET categories
+     * 3. GET products
+     * 4. GET meta/yemen-cities
+     * 5. POST auth/login (invalid dummy credentials — expects HTTP 401/422, NOT 404)
+     *
+     * Never declares connection success just because the IP responded.
      */
     suspend fun diagnoseConnection(rawUrl: String): ConnectionDiagnosticReport {
         val validationError = ServerConfig.validateBaseUrl(rawUrl)
         if (validationError != null) {
             return ConnectionDiagnosticReport(
                 testedUrl = rawUrl.trim(),
+                normalizedBaseUrl = rawUrl.trim(),
                 isReachable = false,
                 isApiValid = false,
                 httpCode = null,
@@ -131,130 +192,283 @@ class ApiClient(
             )
         }
 
-        val normalized = ServerConfig.normalizeBaseUrl(rawUrl)
+        val config = ServerConfig(rawUrl)
+        val normalized = config.baseUrl
         val probeClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(12, TimeUnit.SECONDS)
             .build()
 
-        val primaryUrl = "${normalized}app/settings"
-        val start = System.currentTimeMillis()
+        val startAll = System.currentTimeMillis()
+        var detectedPlatformName: String? = null
 
-        return try {
-            val req = Request.Builder()
-                .url(primaryUrl)
-                .header("Accept", "application/json")
-                .get()
-                .build()
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val probes = mutableListOf<EndpointProbeResult>()
 
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                probeClient.newCall(req).execute().use { resp ->
-                    val latency = System.currentTimeMillis() - start
-                    val code = resp.code
-                    val contentType = resp.header("Content-Type") ?: "غير محدد"
-                    val bodyText = resp.body?.string()?.trim().orEmpty()
-                    val preview = bodyText.take(260)
-
-                    when {
-                        resp.isSuccessful -> {
-                            // Try parsing JSON envelope
-                            val adapter = smartSolarMoshi.adapter<ApiEnvelope<AppSettingsData>>(
-                                com.squareup.moshi.Types.newParameterizedType(
-                                    ApiEnvelope::class.java,
-                                    AppSettingsData::class.java,
-                                )
-                            )
-                            val parsed = try {
-                                adapter.fromJson(bodyText)
-                            } catch (je: Exception) {
-                                return@use ConnectionDiagnosticReport(
-                                    testedUrl = primaryUrl,
-                                    isReachable = true,
-                                    isApiValid = false,
-                                    httpCode = code,
-                                    latencyMs = latency,
-                                    errorType = ConnectionErrorType.JSON_PARSE_ERROR,
-                                    summaryMessage = "الخادم يستجيب (HTTP $code) لكن البيانات المسترجعة ليست JSON متوافقاً مع عقد API.",
-                                    technicalDetails = "HTTP $code (${latency}ms) | Content-Type: $contentType\nالاستجابة: $preview\nخطأ التحليل: ${je.message}",
-                                    probePath = "app/settings",
-                                )
-                            }
-                            val name = parsed?.data?.platform?.nameAr
-                                ?: parsed?.data?.platform?.nameEn
-                                ?: "SMART SOLAR"
-                            ConnectionDiagnosticReport(
-                                testedUrl = primaryUrl,
-                                isReachable = true,
-                                isApiValid = true,
-                                httpCode = code,
-                                latencyMs = latency,
-                                errorType = null,
-                                summaryMessage = "تم الاتصال بنجاح بالمنصة: $name (${latency}ms)",
-                                technicalDetails = "HTTP $code | Content-Type: $contentType | زمن الاستجابة: ${latency}ms\nالرابط المختبر: $primaryUrl",
-                                platformName = name,
-                                probePath = "app/settings",
-                            )
-                        }
-                        code == 404 -> {
-                            // Fallback probe to `categories` strictly to verify if API base works without /app/settings
-                            val secondaryUrl = "${normalized}categories"
-                            val secondaryResult = probeStatusOnly(probeClient, secondaryUrl)
-                            val extraHint = if (secondaryResult.first in 200..299) {
-                                "لكن المسار categories استجاب بنجاح (HTTP ${secondaryResult.first}) — قد لا يكون /app/settings موجوداً في نسخة PHP هذه."
-                            } else if (secondaryResult.first != null) {
-                                "والمسار categories أعاد HTTP ${secondaryResult.first}."
-                            } else {
-                                "تعذر أيضاً الوصول إلى categories."
-                            }
-                            ConnectionDiagnosticReport(
-                                testedUrl = primaryUrl,
-                                isReachable = true,
-                                isApiValid = false,
-                                httpCode = code,
-                                latencyMs = latency,
-                                errorType = ConnectionErrorType.HTTP_ERROR,
-                                summaryMessage = "تم الوصول إلى الخادم لكن المسار app/settings غير موجود (HTTP 404). $extraHint",
-                                technicalDetails = "HTTP $code (${latency}ms) | Content-Type: $contentType\nالرابط: $primaryUrl\nالاستجابة: $preview",
-                                probePath = "app/settings",
-                            )
-                        }
-                        else -> ConnectionDiagnosticReport(
-                            testedUrl = primaryUrl,
-                            isReachable = true,
-                            isApiValid = false,
-                            httpCode = code,
-                            latencyMs = latency,
-                            errorType = ConnectionErrorType.HTTP_ERROR,
-                            summaryMessage = mapHttpErrorMessage(code),
-                            technicalDetails = "HTTP $code (${latency}ms) | Content-Type: $contentType\nالرابط: $primaryUrl\nالاستجابة: $preview",
-                            probePath = "app/settings",
+            // 1. GET app/settings
+            val settingsProbe = probeGetEndpoint(
+                client = probeClient,
+                label = "إعدادات التطبيق",
+                path = "app/settings",
+                fullUrl = config.resolveEndpointUrl("app/settings"),
+                validateJson = true,
+                onJsonBody = { bodyText ->
+                    val adapter = smartSolarMoshi.adapter<ApiEnvelope<AppSettingsData>>(
+                        com.squareup.moshi.Types.newParameterizedType(
+                            ApiEnvelope::class.java,
+                            AppSettingsData::class.java,
                         )
-                    }
-                }
+                    )
+                    val parsed = adapter.fromJson(bodyText)
+                    detectedPlatformName = parsed?.data?.platform?.nameAr
+                        ?: parsed?.data?.platform?.nameEn
+                        ?: "SMART SOLAR"
+                    parsed != null
+                },
+            )
+            probes.add(settingsProbe)
+
+            // If network completely unreachable on the very first probe, abort remaining probes quickly
+            if (settingsProbe.status == ProbeStatus.NETWORK_ERROR) {
+                val totalMs = System.currentTimeMillis() - startAll
+                return@withContext ConnectionDiagnosticReport(
+                    testedUrl = settingsProbe.fullUrl,
+                    normalizedBaseUrl = normalized,
+                    isReachable = false,
+                    isApiValid = false,
+                    httpCode = null,
+                    latencyMs = totalMs,
+                    errorType = ConnectionErrorType.NETWORK_OTHER,
+                    summaryMessage = settingsProbe.statusMessage,
+                    technicalDetails = buildDetailsText(normalized, probes),
+                    probePath = "app/settings",
+                    endpoints = probes,
+                )
             }
-        } catch (e: Exception) {
-            val latency = System.currentTimeMillis() - start
-            val classified = classifyNetworkException(e, primaryUrl)
+
+            // 2. GET categories
+            probes.add(
+                probeGetEndpoint(
+                    client = probeClient,
+                    label = "التصنيفات",
+                    path = "categories",
+                    fullUrl = config.resolveEndpointUrl("categories"),
+                    validateJson = true,
+                )
+            )
+
+            // 3. GET products
+            probes.add(
+                probeGetEndpoint(
+                    client = probeClient,
+                    label = "المنتجات",
+                    path = "products",
+                    fullUrl = config.resolveEndpointUrl("products"),
+                    validateJson = true,
+                )
+            )
+
+            // 4. GET meta/yemen-cities
+            probes.add(
+                probeGetEndpoint(
+                    client = probeClient,
+                    label = "المدن اليمنية",
+                    path = "meta/yemen-cities",
+                    fullUrl = config.resolveEndpointUrl("meta/yemen-cities"),
+                    validateJson = true,
+                )
+            )
+
+            // 5. POST auth/login with deliberately invalid credentials (expects 401/422, proving routing works)
+            probes.add(
+                probeLoginRoute(
+                    client = probeClient,
+                    fullUrl = config.resolveEndpointUrl("auth/login"),
+                )
+            )
+
+            val totalMs = System.currentTimeMillis() - startAll
+            val allHealthy = probes.all { it.isExpectedHealthy }
+            val any404 = probes.any { it.status == ProbeStatus.NOT_FOUND_404 }
+            val any500 = probes.any { it.status == ProbeStatus.SERVER_500 }
+            val anyJsonErr = probes.any { it.status == ProbeStatus.JSON_ERROR }
+            val productsRequiresAuth = probes.firstOrNull { it.path == "products" }?.status == ProbeStatus.AUTH_401
+            val categoriesRequiresAuth = probes.firstOrNull { it.path == "categories" }?.status == ProbeStatus.AUTH_401
+            val coreHealthy = settingsProbe.isExpectedHealthy &&
+                probes.filter { it.path in listOf("categories", "products", "auth/login") }.all { it.isExpectedHealthy }
+
+            val summary = when {
+                allHealthy -> "تم الاتصال بنجاح بجميع مسارات API v1 الخمسة (${detectedPlatformName ?: "SMART SOLAR"}) — ${totalMs}ms"
+                coreHealthy -> "المسارات الأساسية لـ API v1 تعمل بنجاح (${detectedPlatformName ?: "SMART SOLAR"}) مع ملاحظة في أحد المسارات الفرعية."
+                any404 -> "تم الوصول إلى الخادم لكن توجد مسارات API غير موجودة (HTTP 404). تأكد أن الرابط ينتهي بـ /public/api/v1/ وأن توجيه PHP (.htaccess / index.php) مهيأ للمجلد الفرعي."
+                any500 -> "تم الوصول إلى مسارات API v1 لكن خادم PHP أو قاعدة البيانات أعاد خطأ داخلياً (HTTP 500)."
+                anyJsonErr -> "الخادم يستجيب لكن البيانات ليست JSON صالحاً. قد يطبع PHP تحذيرات أو صفحة HTML بدلاً من استجابة API."
+                productsRequiresAuth || categoriesRequiresAuth -> "تم الوصول إلى API v1، لكن مسارات المنتجات/التصنيفات تتطلب تسجيل الدخول (401) — أتحها للزوار في PHP ليعمل التصفح دون دخول."
+                else -> settingsProbe.statusMessage
+            }
+
             ConnectionDiagnosticReport(
-                testedUrl = primaryUrl,
-                isReachable = false,
-                isApiValid = false,
-                httpCode = classified.code,
-                latencyMs = latency,
-                errorType = classified.errorType,
-                summaryMessage = classified.message,
-                technicalDetails = "${classified.technicalDetails ?: e.javaClass.simpleName}\nالزمن قبل الفشل: ${latency}ms",
+                testedUrl = settingsProbe.fullUrl,
+                normalizedBaseUrl = normalized,
+                isReachable = true,
+                isApiValid = allHealthy || coreHealthy,
+                httpCode = settingsProbe.httpCode,
+                latencyMs = totalMs,
+                errorType = when {
+                    allHealthy || coreHealthy -> null
+                    anyJsonErr -> ConnectionErrorType.JSON_PARSE_ERROR
+                    else -> ConnectionErrorType.HTTP_ERROR
+                },
+                summaryMessage = summary,
+                technicalDetails = buildDetailsText(normalized, probes),
+                platformName = detectedPlatformName,
                 probePath = "app/settings",
+                endpoints = probes,
             )
         }
     }
 
-    private fun probeStatusOnly(client: OkHttpClient, url: String): Pair<Int?, String?> {
+    private fun probeGetEndpoint(
+        client: OkHttpClient,
+        label: String,
+        path: String,
+        fullUrl: String,
+        validateJson: Boolean,
+        onJsonBody: ((String) -> Boolean)? = null,
+    ): EndpointProbeResult {
+        val start = System.currentTimeMillis()
         return try {
-            val req = Request.Builder().url(url).header("Accept", "application/json").get().build()
-            client.newCall(req).execute().use { resp -> resp.code to resp.header("Content-Type") }
+            val req = Request.Builder()
+                .url(fullUrl)
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val latency = System.currentTimeMillis() - start
+                val code = resp.code
+                val bodyText = resp.body?.string()?.trim().orEmpty()
+                val preview = bodyText.take(220)
+                val (status, msg) = classifyHttpProbeStatus(code, expectAuthRejection = false)
+
+                if (status == ProbeStatus.OK_200 && validateJson) {
+                    val looksLikeJson = bodyText.startsWith("{") || bodyText.startsWith("[")
+                    val jsonOk = if (!looksLikeJson) {
+                        false
+                    } else if (onJsonBody != null) {
+                        try {
+                            onJsonBody(bodyText)
+                        } catch (_: Exception) {
+                            false
+                        }
+                    } else {
+                        true
+                    }
+                    if (!jsonOk) {
+                        return@use EndpointProbeResult(
+                            label = label,
+                            method = "GET",
+                            path = path,
+                            fullUrl = fullUrl,
+                            httpCode = code,
+                            latencyMs = latency,
+                            status = ProbeStatus.JSON_ERROR,
+                            isExpectedHealthy = false,
+                            statusMessage = "استجاب 200 لكن المحتوى ليس JSON متوافقاً مع عقد API v1.",
+                            responsePreview = preview,
+                        )
+                    }
+                }
+
+                EndpointProbeResult(
+                    label = label,
+                    method = "GET",
+                    path = path,
+                    fullUrl = fullUrl,
+                    httpCode = code,
+                    latencyMs = latency,
+                    status = status,
+                    isExpectedHealthy = status == ProbeStatus.OK_200,
+                    statusMessage = msg,
+                    responsePreview = if (status != ProbeStatus.OK_200) preview else null,
+                )
+            }
         } catch (e: Exception) {
-            null to e.javaClass.simpleName
+            val latency = System.currentTimeMillis() - start
+            val classified = classifyNetworkException(e, fullUrl)
+            EndpointProbeResult(
+                label = label,
+                method = "GET",
+                path = path,
+                fullUrl = fullUrl,
+                httpCode = null,
+                latencyMs = latency,
+                status = ProbeStatus.NETWORK_ERROR,
+                isExpectedHealthy = false,
+                statusMessage = classified.message,
+                responsePreview = e.javaClass.simpleName,
+            )
         }
+    }
+
+    private fun probeLoginRoute(
+        client: OkHttpClient,
+        fullUrl: String,
+    ): EndpointProbeResult {
+        val start = System.currentTimeMillis()
+        val jsonBody = """{"email":"probe-check@invalid.local","password":"000000","device_name":"smart-solar-probe"}"""
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        return try {
+            val req = Request.Builder()
+                .url(fullUrl)
+                .header("Accept", "application/json")
+                .post(jsonBody)
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val latency = System.currentTimeMillis() - start
+                val code = resp.code
+                val preview = resp.body?.string()?.trim().orEmpty().take(220)
+                val (status, msg) = classifyHttpProbeStatus(code, expectAuthRejection = true)
+                EndpointProbeResult(
+                    label = "اختبار مسار الدخول",
+                    method = "POST",
+                    path = "auth/login",
+                    fullUrl = fullUrl,
+                    httpCode = code,
+                    latencyMs = latency,
+                    status = status,
+                    isExpectedHealthy = status == ProbeStatus.AUTH_401 || status == ProbeStatus.VALIDATION_422,
+                    statusMessage = msg,
+                    responsePreview = preview,
+                )
+            }
+        } catch (e: Exception) {
+            val latency = System.currentTimeMillis() - start
+            val classified = classifyNetworkException(e, fullUrl)
+            EndpointProbeResult(
+                label = "اختبار مسار الدخول",
+                method = "POST",
+                path = "auth/login",
+                fullUrl = fullUrl,
+                httpCode = null,
+                latencyMs = latency,
+                status = ProbeStatus.NETWORK_ERROR,
+                isExpectedHealthy = false,
+                statusMessage = classified.message,
+                responsePreview = e.javaClass.simpleName,
+            )
+        }
+    }
+
+    private fun buildDetailsText(normalizedBaseUrl: String, probes: List<EndpointProbeResult>): String {
+        return buildString {
+            appendLine("Base URL المُطبّق: $normalizedBaseUrl")
+            probes.forEach { p ->
+                val codeStr = p.httpCode?.toString() ?: "ERR"
+                appendLine("• [${p.method} ${p.path}] -> HTTP $codeStr (${p.latencyMs}ms): ${p.statusMessage}")
+                if (!p.responsePreview.isNullOrBlank()) {
+                    appendLine("  الاستجابة: ${p.responsePreview.replace("\n", " ").take(140)}")
+                }
+            }
+        }.trim()
     }
 }

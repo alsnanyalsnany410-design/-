@@ -26,11 +26,18 @@ data class ServerConfig(
     val baseUrlInput: String = DEFAULT_BASE_URL,
 ) {
     /**
-     * Normalized base URL guaranteed to end with `/` (as required by Retrofit),
-     * without altering the scheme, host, port, folder names, or path segments entered by the user.
+     * Normalized base URL guaranteed to end with `/api/v1/` (or user-specified `/api/vN/`)
+     * without duplicating `/api/v1/` segments or hardcoding any folder name.
      */
     val baseUrl: String
         get() = normalizeBaseUrl(baseUrlInput)
+
+    /**
+     * Indicates whether normalization automatically upgraded/adjusted the raw input
+     * (e.g., appended `/v1/` to `/api/` or collapsed duplicated `/api/v1/api/v1/`).
+     */
+    val wasNormalizedFromInput: Boolean
+        get() = baseUrlInput.trim().isNotEmpty() && baseUrlInput.trim() != baseUrl
 
     /**
      * Origin (`scheme://host[:port]`) extracted from the full URL.
@@ -45,16 +52,18 @@ data class ServerConfig(
         }
 
     /**
-     * Best-effort project root derived by stripping the trailing `/api/` segment
-     * so relative PHP upload paths (e.g., `uploads/products/a.jpg`) resolve properly.
+     * Project public root derived by stripping the trailing `/api/v<N>` (or `/api`) segment
+     * so relative PHP upload paths (e.g., `uploads/products/a.jpg`) resolve accurately.
      */
     val assetBaseUrl: String
         get() {
             val normalized = baseUrl.trimEnd('/')
-            val withoutApi = if (normalized.endsWith("/api", ignoreCase = true)) {
-                normalized.dropLast(4)
-            } else {
-                normalized.replace(Regex("/api/v\\d+$", RegexOption.IGNORE_CASE), "")
+            val withoutApi = when {
+                API_VERSION_SUFFIX_REGEX.containsMatchIn(normalized) ->
+                    normalized.replace(API_VERSION_SUFFIX_REGEX, "")
+                normalized.endsWith("/api", ignoreCase = true) ->
+                    normalized.dropLast(4)
+                else -> normalized
             }
             return "${withoutApi.trimEnd('/')}/"
         }
@@ -62,8 +71,26 @@ data class ServerConfig(
     val isValid: Boolean
         get() = validateBaseUrl(baseUrlInput) == null
 
+    /**
+     * Joins a relative API endpoint safely onto [baseUrl] with zero double slashes
+     * or duplicated `/api/v1/` segments.
+     */
+    fun resolveEndpointUrl(relativePath: String): String {
+        val cleanBase = baseUrl.trimEnd('/')
+        val cleanRel = relativePath.trim().trimStart('/')
+            .replace(Regex("^api/v\\d+/", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^api/", RegexOption.IGNORE_CASE), "")
+        return "$cleanBase/$cleanRel"
+    }
+
     companion object {
-        const val DEFAULT_BASE_URL = "http://10.134.253.35/smart-solar234/api/"
+        const val DEFAULT_BASE_URL = "http://10.134.253.35/smart-solar234/public/api/v1/"
+        const val API_PATH_SUFFIX = "api/v1/"
+        const val URL_SCHEMA_VERSION = 2
+
+        private val API_VERSION_SUFFIX_REGEX = Regex("/api/v(\\d+)$", RegexOption.IGNORE_CASE)
+        private val DUPLICATE_API_V_REGEX = Regex("(/api/v\\d+)(?:/api/v\\d+)+", RegexOption.IGNORE_CASE)
+        private val DUPLICATE_SLASHES_REGEX = Regex("/{2,}")
 
         fun normalizeBaseUrl(raw: String): String {
             val trimmed = raw.trim()
@@ -73,9 +100,34 @@ data class ServerConfig(
                     trimmed.startsWith("https://", ignoreCase = true) -> trimmed
                 else -> "http://$trimmed"
             }
-            // Remove query or fragment accidentally pasted into Base URL
-            val cleaned = withScheme.substringBefore('#').substringBefore('?').trim()
-            return if (cleaned.endsWith("/")) cleaned else "$cleaned/"
+            // Strip any accidentally pasted query string or fragment
+            val withoutQuery = withScheme.substringBefore('#').substringBefore('?').trim()
+            val schemeSplitIdx = withoutQuery.indexOf("://")
+            val scheme = if (schemeSplitIdx > 0) withoutQuery.substring(0, schemeSplitIdx + 3) else "http://"
+            val rest = if (schemeSplitIdx > 0) withoutQuery.substring(schemeSplitIdx + 3) else withoutQuery
+
+            // Collapse accidental repeated slashes in path (keep host untouched)
+            val firstSlash = rest.indexOf('/')
+            val authority = if (firstSlash >= 0) rest.substring(0, firstSlash) else rest
+            var path = if (firstSlash >= 0) {
+                rest.substring(firstSlash).replace(DUPLICATE_SLASHES_REGEX, "/")
+            } else {
+                ""
+            }
+            path = path.trimEnd('/')
+
+            // Deduplicate any repeated `/api/v1/api/v1` segments
+            path = path.replace(DUPLICATE_API_V_REGEX, "$1")
+
+            // Enforce `/api/v1` cleanly without duplicating existing `/api/vN`
+            path = when {
+                API_VERSION_SUFFIX_REGEX.containsMatchIn(path) -> path
+                path.endsWith("/api", ignoreCase = true) -> "$path/v1"
+                path.isEmpty() -> "/api/v1"
+                else -> "$path/api/v1"
+            }
+
+            return "$scheme$authority$path/"
         }
 
         fun validateBaseUrl(raw: String): String? {
@@ -112,6 +164,7 @@ class AppPreferences(private val context: Context) {
 
     companion object {
         private val KEY_SERVER_BASE_URL = stringPreferencesKey("server_base_url")
+        private val KEY_URL_SCHEMA_VERSION = longPreferencesKey("server_url_schema_version")
         private val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         private val KEY_CACHED_SETTINGS_JSON = stringPreferencesKey("cached_settings_json")
         private val KEY_SETTINGS_VERSION = stringPreferencesKey("settings_version")
@@ -122,19 +175,42 @@ class AppPreferences(private val context: Context) {
 
     val serverConfigFlow: Flow<ServerConfig> = context.appPrefsDataStore.data.map { prefs ->
         val saved = prefs[KEY_SERVER_BASE_URL]?.trim().orEmpty()
-        ServerConfig(baseUrlInput = saved.ifEmpty { ServerConfig.DEFAULT_BASE_URL })
+        val version = prefs[KEY_URL_SCHEMA_VERSION] ?: 1L
+        val candidate = when {
+            saved.isEmpty() -> ServerConfig.DEFAULT_BASE_URL
+            // Auto-migrate legacy broken URL missing `/public/api/v1/` if it was the exact old default
+            version < ServerConfig.URL_SCHEMA_VERSION &&
+                saved.trimEnd('/').equals("http://10.134.253.35/smart-solar234/api", ignoreCase = true) ->
+                ServerConfig.DEFAULT_BASE_URL
+            version < ServerConfig.URL_SCHEMA_VERSION &&
+                saved.trimEnd('/').equals("http://10.46.17.35/solar-admin/api/v1", ignoreCase = true) ->
+                ServerConfig.DEFAULT_BASE_URL
+            else -> ServerConfig.normalizeBaseUrl(saved)
+        }
+        ServerConfig(baseUrlInput = candidate)
     }
 
     val onboardingDoneFlow: Flow<Boolean> = context.appPrefsDataStore.data.map { prefs ->
         prefs[KEY_ONBOARDING_DONE] ?: false
     }
 
-    suspend fun getServerConfig(): ServerConfig = serverConfigFlow.first()
+    suspend fun getServerConfig(): ServerConfig {
+        val current = serverConfigFlow.first()
+        // Persist migrated normalized URL immediately so old `/api/` entries are cleaned up on disk
+        val prefs = context.appPrefsDataStore.data.first()
+        val saved = prefs[KEY_SERVER_BASE_URL]?.trim().orEmpty()
+        val version = prefs[KEY_URL_SCHEMA_VERSION] ?: 1L
+        if (version < ServerConfig.URL_SCHEMA_VERSION || (saved.isNotEmpty() && saved != current.baseUrl)) {
+            saveServerConfig(current)
+        }
+        return current
+    }
 
     suspend fun saveServerConfig(config: ServerConfig) {
         val normalized = ServerConfig.normalizeBaseUrl(config.baseUrlInput)
         context.appPrefsDataStore.edit { prefs ->
             prefs[KEY_SERVER_BASE_URL] = normalized
+            prefs[KEY_URL_SCHEMA_VERSION] = ServerConfig.URL_SCHEMA_VERSION.toLong()
         }
     }
 

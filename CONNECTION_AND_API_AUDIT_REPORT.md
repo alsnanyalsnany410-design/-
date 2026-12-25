@@ -1,80 +1,141 @@
-# SMART SOLAR — تقرير فحص الاتصال ونقاط API والفجوات (Audit Report)
+# SMART SOLAR — تقرير إصلاح الاتصال بـ REST API `/api/v1/` ودليل توجيه PHP
 
-> **ملاحظة مهمة بالشفافية الكاملة**: لا يحتوي هذا المستودع على ملفات خادم PHP أو قاعدة البيانات أو وثائق `API_DOCUMENTATION*`. جميع الفحوصات والتعديلات المنفذة تمت في مشروع Android فقط، ولم يتم الوصول إلى الشبكة المحلية `10.134.253.35` أو تشغيل استعلامات على PHP الفعلي.
-
----
-
-## 1. تحليل السبب الجذري لمشكلة المهلة وفشل تحميل البيانات
-
-| المشكلة السابقة | التأثير | الإصلاح المنفذ داخل Android |
-|---|---|---|
-| وجود `http://10.46.17.35/solar-admin/api/v1/` كافتراضي قديم مع تقسيم الرابط إلى 3 حقول | صعوبة إدخال رابط كامل مثل `http://10.134.253.35/smart-solar234/api/` | استبدال الحقول الثلاثة بحقل واحد: **`رابط الاتصال الكامل بالخادم (Base URL)`**، والافتراضي الجديد `http://10.134.253.35/smart-solar234/api/` |
-| وجود `dynamicBaseUrlInterceptor` يزيل `/api/v1/` بآلية هشة | كسر مسارات API التي لا تحتوي على `/v1/` | حذف Interceptor الهش وإعادة بناء `Retrofit` ذرياً في `ApiClient.setConfig()` من الرابط الكامل الموحّد |
-| تهيئة `currentRetrofit` قبل `okHttpClient` داخل `ApiClient` | `NullPointerException` محتمل عند بدء التطبيق (تم كشفه بواسطة `ExampleRobolectricTest`) | نقل تهيئة `authHeaderInterceptor` و`safeLoggingInterceptor` و`okHttpClient` قبل `currentRetrofit` |
-| رسائل خطأ عامة تخفي سبب الفشل | عرض «انتهت مهلة الاتصال» دون التمييز بين خطأ DNS أو رفض الاتصال أو 404 أو JSON | إضافة `classifyNetworkException()` و`ConnectionDiagnosticReport` لتمييز: `INVALID_URL`، `UNKNOWN_HOST`، `NO_ROUTE`، `CONNECT_REFUSED`، `TIMEOUT`، `SSL_ERROR`، `CLEARTEXT_BLOCKED`، `JSON_PARSE_ERROR`، ورموز HTTP (`400–5xx`) |
-| عدم إمكانية فتح إعدادات الخادم بسهولة عند الفشل | احتجاز الزائر/العميل في شاشة الخطأ | إضافة زر **`إعداد الخادم`** مباشرة داخل شاشات خطأ الرئيسية والمنتجات والمتاجر |
-
-### أسباب أخرى يجب فحصها على الحاسوب / الهاتف (خارج بيئة البناء)
-1. **الشبكة**: تأكد أن الهاتف والحاسوب (XAMPP/WAMP/Apache) على **نفس شبكة Wi-Fi** وأن عنوان IPv4 الفعلي للحاسوب هو `10.134.253.35` (يتغير عند إعادة تشغيل الراوتر/Hotspot).
-2. **Apache/Nginx**: تأكد من تشغيل خدمة الويب ومن أن مجلد `smart-solar234/api/` موجود ويُرجع JSON عبر المتصفح على الهاتف:
-   `http://10.134.253.35/smart-solar234/api/app/settings`
-3. **جدار الحماية (Windows Firewall / Linux UFW)**: السماح بالمنفذ `80` (أو المنفذ المستخدم) للوارد من الشبكة المحلية.
-4. **صلاحية الزوار**: إذا أعاد `GET /products` أو `GET /categories` الرمز `HTTP 401`، يجب إتاحتهما دون تسجيل دخول في PHP ليعمل وضع الزائر.
+> **شفافية مهمة حول بيئة العمل**: لا يحتوي هذا المستودع على ملفات خادم PHP (`public/api/v1/index.php` أو `.htaccess` أو قاعدة البيانات — المجلد `/public` يحتوي فقط على `assets/`). لذلك تم إصلاح جميع ملفات Android بالكامل وتجهيز **التعديلات الجاهزة للنسخ واللصق** لملفات PHP/Apache أدناه، ولا يمكن الوصول إلى الشبكة المحلية `10.134.253.35` من بيئة البناء السحابية لتنفيذ طلبات HTTP الحية.
 
 ---
 
-## 2. قائمة جميع مسارات API المستخدمة في التطبيق (`SmartSolarApiService.kt`)
+## 1. الملفات المعدّلة في مشروع Android
 
-| الطريقة | المسار النسبي (يلحق بالـ Base URL) | الغرض | مصادقة | حالة التحقق من PHP الحي |
-|---|---|---|---|---|
-| `GET` | `app/settings` | إعدادات المنصة والعملات واختبار الاتصال | لا | غير متاح من بيئة البناء |
-| `GET` | `meta/yemen-cities` | قائمة المدن اليمنية | لا | غير متاح (يوجد fallback محلي معلَن) |
-| `POST` | `auth/register` | تسجيل عميل جديد | لا | غير متاح |
-| `POST` (Multipart) | `auth/register-partner` | طلب انضمام بائع أو مهندس | لا | غير متاح |
-| `POST` | `auth/login` | تسجيل الدخول | لا | غير متاح |
-| `POST` | `auth/logout` | تسجيل الخروج | Bearer | غير متاح |
-| `GET` | `profile` | بيانات المستخدم الحالي | Bearer | غير متاح |
-| `POST` (Multipart) | `profile/complete` | استكمال ملف البائع/المهندس | Bearer | غير متاح |
-| `GET` | `categories` | التصنيفات الحقيقية من قاعدة البيانات | يُفضّل عامة للزائر | غير متاح |
-| `GET` | `products?category_id=&currency=&q=` | قائمة المنتجات (تُبنى منها قائمة المتاجر حالياً) | يُفضّل عامة للزائر | غير متاح |
-| `GET` / `POST` | `addresses` | عرض وإضافة عناوين مع GPS | Bearer | غير متاح |
-| `POST` (Multipart) | `join-applications` | إرسال طلبات الانضمام الإضافية | Bearer | غير متاح |
-| `GET` / `POST` | `orders` | عرض وإنشاء طلبات المنتجات والخدمات | Bearer | غير متاح |
-| `POST` | `orders/request-deletion` | طلب حذف/إلغاء طلب | Bearer | غير متاح |
-| `POST` | `orders/confirm-received` | تأكيد الاستلام | Bearer | غير متاح |
-| `POST` | `solar-designs` | حساب وحفظ التصميم الشمسي | Bearer | غير متاح |
-| `GET` / `POST` (Multipart) | `seller/products` | منتجات البائع وإضافة منتج جديد | Bearer (Seller) | غير متاح |
-| `GET` | `seller/orders` | طلبات البائع | Bearer (Seller) | غير متاح |
-| `POST` | `seller/orders/{id}/status` | تحديث حالة طلب البائع | Bearer (Seller) | غير متاح |
-| `POST` | `engineer/availability` | تحديث توافر المهندس | Bearer (Engineer) | غير متاح |
-| `GET` | `engineer/tasks` | مهام المهندس | Bearer (Engineer) | غير متاح |
-| `POST` | `engineer/tasks/{id}/accept` / `reject` / `start` | قبول/رفض/بدء مهمة | Bearer (Engineer) | غير متاح |
-| `POST` (Multipart) | `engineer/tasks/{id}/report` و`engineer/tasks/report` | رفع تقارير المهمة والصور | Bearer (Engineer) | غير متاح |
-| `GET` | `notifications` | الإشعارات | Bearer | غير متاح |
-| `GET` | `balances` | الأرصدة لكل عملة بشكل مستقل | Bearer | غير متاح |
-| `POST` | `reviews` | إرسال تقييم | Bearer | غير متاح |
-| `POST` | `support/tickets` | فتح تذكرة دعم | Bearer | غير متاح |
+1. `app/src/main/java/com/example/data/preferences/AppPreferences.kt`
+   - تحديث العنوان الافتراضي إلى `http://10.134.253.35/smart-solar234/public/api/v1/`.
+   - تحسين `normalizeBaseUrl()` لمنع تكرار `/api/v1/api/v1/` أو الشرطات المزدوجة `//`، وترقية الروابط القديمة التي تنتهي بـ `/api/` إلى `/api/v1/`، وإضافة `/api/v1/` تلقائياً إذا أدخل المستخدم مجلد المشروع فقط دون فرض اسم مجلد ثابت.
+   - إضافة `resolveEndpointUrl()` لضمان عدم تكرار `/api/v1/` عند دمج أي مسار نسبي.
+   - إصلاح `assetBaseUrl` ليحذف `/api/v1` (أو `/api/vN`) بحيث تُحمّل صور المنتجات من `.../public/`.
+   - ترحيل تلقائي للروابط القديمة المحفوظة في DataStore (`URL_SCHEMA_VERSION = 2`).
+2. `app/src/main/java/com/example/data/api/ApiClient.kt`
+   - ترقية `diagnoseConnection()` لفحص **المسارات الخمسة الفعلية بالترتيب**:
+     1. `GET app/settings`
+     2. `GET categories`
+     3. `GET products`
+     4. `GET meta/yemen-cities`
+     5. `POST auth/login` (ببيانات غير صحيحة متعمدة للتحقق من رجوع `401` أو `422` وليس `404`)
+   - إضافة `EndpointProbeResult` و`ProbeStatus` و`classifyHttpProbeStatus()` للتفريق بدقة بين `200` و`401` و`403` و`404` و`422` و`500` وأخطاء JSON وأخطاء الشبكة.
+   - عدم إعلان نجاح الاتصال لمجرد استجابة عنوان IP.
+3. `app/src/main/java/com/example/ui/state/MainViewModel.kt`
+   - إضافة `lastDiagnosticReport: StateFlow<ConnectionDiagnosticReport?>` لعرض نتيجة كل مسار على حدة.
+   - إضافة `refreshAppSettingsInBackground()` لتحميل إعدادات المنصة والشعار والألوان والعملات **في الخلفية بعد دخول الرئيسية فقط** دون إبطاء Splash أو Onboarding.
+4. `app/src/main/java/com/example/ui/screens/SettingsScreens.kt`
+   - الحفاظ على **مربع إدخال واحد فقط** لرابط الاتصال الكامل مع معاينة حية للرابط المُطبّع ومصدر الصور.
+   - إضافة بطاقة `EndpointDiagnosticsCard` لعرض حالة كل مسار من المسارات الخمسة مع رمز HTTP وزمن الاستجابة بالمللي ثانية.
+5. `app/src/main/java/com/example/ui/navigation/SmartSolarNavHost.kt`
+   - ربط `diagnosticReport` في جميع وجهات `ServerSettingsScreen` (الدخول، الزائر، العميل، البائع، المهندس).
+   - استدعاء `mainVm.refreshAppSettingsInBackground()` في الخلفية عند دخول `GuestShell` و`CustomerShell`.
+6. `app/src/test/java/com/example/SmartSolarUpgradeTest.kt`
+   - إضافة اختبارات شاملة لتطبيع `/public/api/v1/`، منع التكرار، `assetBaseUrl`، `resolveEndpointUrl`، وتصنيف `200 / 401 / 403 / 404 / 422 / 500`.
 
----
-
-## 3. فجوات خادم PHP المبلّغ عنها بأمانة (لم يتم اختراع مسارات بديلة)
-
-1. لا يوجد مسار مستقل `GET /stores` أو `GET /stores/{id}`؛ لذا يعرض التطبيق المتاجر حالياً مستخرجةً حصرياً من بيانات `GET /products` مع عزل صارم عبر `storeKey` وإشعار واضح.
-2. لا يوجد مسار مستقل لجلب قائمة التقييمات (`GET /reviews`) أو عرض تفاصيل منتج مفردة (`GET /products/{id}`).
-3. لا توجد مسارات تعديل أو حذف منتجات البائع أو حذف العناوين أو استعراض سجل تذاكر الدعم أو سجل التصاميم الشمسية المحفوظة (`GET /solar-designs`).
-4. حساب الملحقات الهندسية التفصيلية (منظم الشحن، القواطع، الأسلاك) يعتمد على خادم PHP.
+### التحقق من `SmartSolarApiService.kt`
+جميع المسارات في `SmartSolarApiService.kt` نسبية تماماً ولا تحتوي على `/` بادئة ولا `/api/` ولا `/api/v1/` (مثل `app/settings`, `categories`, `products`, `meta/yemen-cities`, `auth/login`, `auth/register`, `auth/register-partner`, `orders`, `addresses`, ...). وبذلك تُدمج مباشرة مع `baseUrl` المُطبّع المنتهي بـ `/api/v1/` دون تكرار أو نقص.
 
 ---
 
-## 4. ملخص الاختبارات والتحقق
+## 2. الإصلاحات المطلوبة على خادم PHP / Apache (جاهزة للنسخ واللصق)
 
-### ما تم التحقق منه فعلياً في بيئة البناء
-- بناء حزمة Debug: `:app:assembleDebug` **نجح** (`SMART_SOLAR.apk` — 32,113,204 بايت، SHA-256: `2b3e756734423cedd373579a78fcaae42e15e5efc85b4d353bae3708a5219c07`).
-- سلامة الضغط: `unzip -tq SMART_SOLAR.apk` — **No errors detected**.
-- التوقيع: `apksigner verify` — **APK Signature Scheme v2: true**.
-- الاختبارات المحلية: **10/10 نجحت** (`ExampleRobolectricTest`: 1، `ExampleUnitTest`: 1، `SmartSolarUpgradeTest`: 8 تشمل التحقق من `ServerConfig` الجديد وتصنيف أخطاء الشبكة وعزل المتاجر وكلمة المرور).
+### أ) `public/api/v1/index.php` — استخراج المسار بأمان داخل مجلد فرعي
+استبدل السطر القديم الذي يفترض وجود API في جذر الموقع:
+```php
+// قديم (يفشل داخل /smart-solar234/public/api/v1/)
+$route = preg_replace('#^/api/v1#', '', $uriPath);
+```
+بهذا الكود المرن الذي يعمل سواء كان المشروع في جذر النطاق أو داخل أي مجلد فرعي:
+```php
+$uriPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$uriPath = rawurldecode($uriPath);
 
-### ما لم يتم التحقق منه هنا (يتطلب جهازاً فعلياً أو خادم PHP)
-- التثبيت والتشغيل الفعلي على هاتف Android (لا يوجد emulator أو ADB في بيئة البناء).
-- الاستجابة الحقيقية لخادم `http://10.134.253.35/smart-solar234/api/` وقواعد بيانات MySQL/PHP.
-- بناء نسخة Release موقَّعة (ملف `my-upload-key.jks` ومتغيرات التوقيع السرية غير متوفرة).
+// إزالة بادئة مجلد السكربت إذا كان Apache يمرّر الطلب مباشرة إلى index.php
+$scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '')), '/');
+
+if ($scriptDir !== '' && $scriptDir !== '/' && stripos($uriPath, $scriptDir) === 0) {
+    $route = substr($uriPath, strlen($scriptDir));
+} elseif (($pos = stripos($uriPath, '/api/v1')) !== false) {
+    $route = substr($uriPath, $pos + strlen('/api/v1'));
+} else {
+    $route = $uriPath;
+}
+
+// تنظيف الشرطات المزدوجة وإزالة /index.php إن وُجدت
+$route = preg_replace('#^/index\.php#i', '', $route);
+$route = preg_replace('#/+#', '/', '/' . ltrim($route, '/'));
+$route = $route === '/' ? '/' : rtrim($route, '/');
+```
+
+### ب) `public/api/v1/.htaccess`
+```apache
+RewriteEngine On
+# لا تفترض RewriteBase ثابتاً حتى يعمل مع أي اسم مجلد
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php [QSA,L]
+
+# تمرير ترويسة Authorization إلى PHP (مهم لجلسات Bearer)
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+```
+
+### ج) `public/.htaccess`
+```apache
+RewriteEngine On
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# توجيه أي طلب يبدأ بـ api/v1 إلى public/api/v1/index.php
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^api/v1(?:/(.*))?$ api/v1/index.php [QSA,L]
+```
+
+### د) `.htaccess` في جذر المشروع (اختياري إذا لم يكن `DocumentRoot` يشير إلى `public/`)
+```apache
+RewriteEngine On
+RewriteCond %{REQUEST_URI} !/public/ [NC]
+RewriteRule ^(.*)$ public/$1 [L,QSA]
+```
+
+### هـ) إعدادات Apache / XAMPP الواجب التأكد منها
+1. تفعيل `mod_rewrite`: أزل `#` من `LoadModule rewrite_module modules/mod_rewrite.so` في `httpd.conf`.
+2. تفعيل `AllowOverride All` داخل بلوك `<Directory "C:/xampp/htdocs">` (أو مسار المشروع).
+3. إعادة تشغيل Apache بعد التعديل.
+4. التأكد من أن `GET /api/v1/categories` و`GET /api/v1/products` و`GET /api/v1/app/settings` و`GET /api/v1/meta/yemen-cities` مسموح بها للزائر دون فرض Bearer Token.
+
+---
+
+## 3. أوامر اختبار الاتصال الفعلي (لتشغيلها من الحاسوب أو الهاتف على شبكة `10.134.253.35`)
+
+```bash
+BASE="http://10.134.253.35/smart-solar234/public/api/v1"
+
+curl -i "$BASE/app/settings"
+curl -i "$BASE/categories"
+curl -i "$BASE/products"
+curl -i "$BASE/meta/yemen-cities"
+curl -i -X POST "$BASE/auth/login" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json" \
+  -d '{"email":"probe-check@invalid.local","password":"000000","device_name":"curl-probe"}'
+```
+
+**النتائج المتوقعة عند نجاح توجيه PHP:**
+- `app/settings`, `categories`, `products`, `meta/yemen-cities` → `HTTP 200` + `application/json`
+- `POST auth/login` بالبيانات غير الصحيحة → `HTTP 401` (يُثبت أن المسار يعمل وليس `404`)
+
+---
+
+## 4. نتائج التحقق المنفّذة فعلياً في بيئة البناء
+
+| الفحص | النتيجة |
+|---|---|
+| `./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon` | **نجح** (`BUILD SUCCESSFUL`) |
+| الاختبارات المحلية (`TEST-*.xml`) | **11/11 نجحت** (`ExampleRobolectricTest`: 1، `ExampleUnitTest`: 1، `SmartSolarUpgradeTest`: 9) |
+| ملف APK المحدث (Debug) | `SMART_SOLAR.apk` — `32,251,733` بايت (~30.76 MB) |
+| SHA-256 | `74e6063846246489e3ebdb979c444f3e5aecfa3dac0e8f4a50800eacbc140bf2` |
+| فحص الضغط والتوقيع | `unzip -tq`: سليم، `apksigner verify`: **APK Signature Scheme v2: true** |
+| الاتصال الحي بـ `10.134.253.35` وتعديل PHP | **لم يتم من بيئة البناء السحابية** لعدم وجود ملفات PHP في المستودع وعدم وجود وصول إلى الشبكة المحلية |

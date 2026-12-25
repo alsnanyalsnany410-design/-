@@ -168,6 +168,7 @@ fun SmartSolarRoot(
     val appSettings by mainVm.appSettings.collectAsStateWithLifecycle()
     val serverConfig by mainVm.serverConfig.collectAsStateWithLifecycle()
     val connectionStatus by mainVm.connectionStatus.collectAsStateWithLifecycle()
+    val diagnosticReport by mainVm.lastDiagnosticReport.collectAsStateWithLifecycle()
     val serverSavedNotice by mainVm.serverSavedNotice.collectAsStateWithLifecycle()
     val currentUser by mainVm.currentUser.collectAsStateWithLifecycle()
     val authActionState by mainVm.authActionState.collectAsStateWithLifecycle()
@@ -263,6 +264,7 @@ fun SmartSolarRoot(
                     ServerSettingsScreen(
                         currentConfig = serverConfig,
                         connectionStatus = connectionStatus,
+                        diagnosticReport = diagnosticReport,
                         savedNotice = serverSavedNotice,
                         onTestConnection = mainVm::testConnection,
                         onSaveConfig = { url ->
@@ -322,12 +324,14 @@ private fun GuestShell(
     val searchQuery by customerVm.searchQuery.collectAsStateWithLifecycle()
     val serverConfig by mainVm.serverConfig.collectAsStateWithLifecycle()
     val connStatus by mainVm.connectionStatus.collectAsStateWithLifecycle()
+    val diagnosticReport by mainVm.lastDiagnosticReport.collectAsStateWithLifecycle()
     val serverSavedNotice by mainVm.serverSavedNotice.collectAsStateWithLifecycle()
 
     var showLoginDialog by remember { mutableStateOf(false) }
 
-    // Lazy load public catalog ONLY when entering Guest Home (never during Splash/Onboarding)
+    // Lazy load public catalog & platform settings in background ONLY after entering Guest Home (never during Splash/Onboarding)
     LaunchedEffect(Unit) {
+        mainVm.refreshAppSettingsInBackground()
         customerVm.ensurePublicCatalogLoaded()
         customerVm.ensureStoresLoaded()
     }
@@ -516,6 +520,7 @@ private fun GuestShell(
                     ServerSettingsScreen(
                         currentConfig = serverConfig,
                         connectionStatus = connStatus,
+                        diagnosticReport = diagnosticReport,
                         savedNotice = serverSavedNotice,
                         onTestConnection = mainVm::testConnection,
                         onSaveConfig = { url ->
@@ -550,6 +555,7 @@ private fun CustomerShell(
     val cities by mainVm.cities.collectAsStateWithLifecycle()
     val serverConfig by mainVm.serverConfig.collectAsStateWithLifecycle()
     val connStatus by mainVm.connectionStatus.collectAsStateWithLifecycle()
+    val diagnosticReport by mainVm.lastDiagnosticReport.collectAsStateWithLifecycle()
     val serverSavedNotice by mainVm.serverSavedNotice.collectAsStateWithLifecycle()
     val notifications by mainVm.notificationsState.collectAsStateWithLifecycle()
     val support by mainVm.supportState.collectAsStateWithLifecycle()
@@ -573,6 +579,7 @@ private fun CustomerShell(
     var installDesignId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(Unit) {
+        mainVm.refreshAppSettingsInBackground()
         customerVm.loadHomeData()
         // Restore guest's previous screen if returning from Login/Register
         val returnRoute = mainVm.consumePendingReturnRoute()
@@ -873,6 +880,7 @@ private fun CustomerShell(
                     ServerSettingsScreen(
                         currentConfig = serverConfig,
                         connectionStatus = connStatus,
+                        diagnosticReport = diagnosticReport,
                         savedNotice = serverSavedNotice,
                         onTestConnection = mainVm::testConnection,
                         onSaveConfig = { url ->
@@ -903,6 +911,7 @@ private fun SellerShell(
     val user by mainVm.currentUser.collectAsStateWithLifecycle()
     val serverConfig by mainVm.serverConfig.collectAsStateWithLifecycle()
     val connStatus by mainVm.connectionStatus.collectAsStateWithLifecycle()
+    val diagnosticReport by mainVm.lastDiagnosticReport.collectAsStateWithLifecycle()
     val serverSavedNotice by mainVm.serverSavedNotice.collectAsStateWithLifecycle()
     val notifications by mainVm.notificationsState.collectAsStateWithLifecycle()
     val support by mainVm.supportState.collectAsStateWithLifecycle()
@@ -1025,6 +1034,7 @@ private fun SellerShell(
                     ServerSettingsScreen(
                         currentConfig = serverConfig,
                         connectionStatus = connStatus,
+                        diagnosticReport = diagnosticReport,
                         savedNotice = serverSavedNotice,
                         onTestConnection = mainVm::testConnection,
                         onSaveConfig = { url ->
@@ -1055,6 +1065,7 @@ private fun EngineerShell(
     val user by mainVm.currentUser.collectAsStateWithLifecycle()
     val serverConfig by mainVm.serverConfig.collectAsStateWithLifecycle()
     val connStatus by mainVm.connectionStatus.collectAsStateWithLifecycle()
+    val diagnosticReport by mainVm.lastDiagnosticReport.collectAsStateWithLifecycle()
     val serverSavedNotice by mainVm.serverSavedNotice.collectAsStateWithLifecycle()
     val notifications by mainVm.notificationsState.collectAsStateWithLifecycle()
     val support by mainVm.supportState.collectAsStateWithLifecycle()
@@ -1154,6 +1165,7 @@ private fun EngineerShell(
                     ServerSettingsScreen(
                         currentConfig = serverConfig,
                         connectionStatus = connStatus,
+                        diagnosticReport = diagnosticReport,
                         savedNotice = serverSavedNotice,
                         onTestConnection = mainVm::testConnection,
                         onSaveConfig = { url ->
