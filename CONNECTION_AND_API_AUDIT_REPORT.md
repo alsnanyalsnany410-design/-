@@ -135,7 +135,7 @@ curl -i -X POST "$BASE/auth/login" \
 |---|---|
 | `./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon` | **نجح** (`BUILD SUCCESSFUL`) |
 | الاختبارات المحلية (`TEST-*.xml`) | **11/11 نجحت** (`ExampleRobolectricTest`: 1، `ExampleUnitTest`: 1، `SmartSolarUpgradeTest`: 9) |
-| ملف APK المحدث (Debug) | `SMART_SOLAR.apk` — `32,251,733` بايت (~30.76 MB) |
-| SHA-256 | `74e6063846246489e3ebdb979c444f3e5aecfa3dac0e8f4a50800eacbc140bf2` |
+| ملف APK المحدث (Debug) | `SMART_SOLAR.apk` — `31,991,415` بايت (~30.51 MB) |
+| SHA-256 | `ad7ccaab536724d884e10fe57bfb6bf3076847bacc124e7d4272c5b12a4f41a6` |
 | فحص الضغط والتوقيع | `unzip -tq`: سليم، `apksigner verify`: **APK Signature Scheme v2: true** |
 | الاتصال الحي بـ `10.134.253.35` وتعديل PHP | **لم يتم من بيئة البناء السحابية** لعدم وجود ملفات PHP في المستودع وعدم وجود وصول إلى الشبكة المحلية |

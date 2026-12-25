@@ -31,7 +31,7 @@
   - `.build-outputs/app-debug.apk`
   - `app/build/outputs/apk/debug/app-debug.apk`
 - **المعرّف**: `com.aistudio.smartsolar.yemxkp` (`versionCode = 1`, `versionName = 1.0`, `minSdk = 26`, `targetSdk = 37`)
-- **الحجم**: `32,251,733` بايت (~30.76 MB)
-- **SHA-256**: `74e6063846246489e3ebdb979c444f3e5aecfa3dac0e8f4a50800eacbc140bf2`
+- **الحجم**: `31,991,415` بايت (~30.51 MB)
+- **SHA-256**: `ad7ccaab536724d884e10fe57bfb6bf3076847bacc124e7d4272c5b12a4f41a6`
 - **الاختبارات**: `11/11` نجحت (`SmartSolarUpgradeTest`: 9، `ExampleRobolectricTest`: 1، `ExampleUnitTest`: 1).
 - **التوقيع**: Debug v2 صالح (`apksigner verify` نجح). نسخة Release متوقفة لعدم توفر ملف مفتاح التوقيع `my-upload-key.jks`.
